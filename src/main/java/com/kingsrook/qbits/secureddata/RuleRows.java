@@ -32,11 +32,12 @@ import com.kingsrook.qqq.backend.core.model.data.QRecord;
  ** SecuredDataRuntime.MAX_RULE_AGE, and safe against a read that asks for the
  ** same rows again.
  **
- ** Not synchronized: every call must be made holding the owner's monitor (the
- ** runtime for classifications and retention rules, the resolver for policies).
- ** That monitor is what makes the re-entry answer below private to one thread:
- ** while a read is running, only the thread running it can get in here; every
- ** other thread waits for the monitor and is given the rows that read returns.
+ ** Not synchronized: every call must be made holding the owner's lock (the
+ ** runtime's rule lock for classifications and retention rules, the resolver's
+ ** monitor for policies). That lock is what makes the re-entry answer below
+ ** private to one thread: while a read is running, only the thread running it
+ ** can get in here; every other thread waits for the lock and is given the rows
+ ** that read returns.
  **
  ** Re-entry: reading rule rows is itself a query, and anything that runs inside
  ** it (a table customizer, a record-security lookup, a value provider) may ask a

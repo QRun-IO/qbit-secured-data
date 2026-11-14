@@ -79,10 +79,24 @@ public class SecuredDataRuntime implements QSupplementalInstanceMetaData, AutoCl
    private final transient SecuredDataAccessLogger logger;
    private final transient SecuredDataAnomalies anomalies;
    /////////////////////////////////////////////////////////////////////////////////
-   // both are used only inside methods synchronized on this runtime: one monitor //
-   // for the two, because reading either may ask for the other                   //
+   // both are used only while holding ruleLock: one lock for the two, because    //
+   // reading either may ask for the other.                                       //
+   //                                                                             //
+   // It is a lock of its own, never this runtime's monitor. A reveal and the     //
+   // start, end and expiry of a break-glass session hold the runtime's monitor   //
+   // for their whole operation, and every thread asks for a classification all   //
+   // the time (core asks for every field it decides on and for every criterion   //
+   // of every query), including threads that hold another lock of this QBit: the //
+   // access-log writer inside the anomaly counters, the resolver, the key        //
+   // source. When the question needed the runtime's monitor, such a thread and   //
+   // a reveal that needed its lock next waited for each other for ever.          //
+   //                                                                             //
+   // ruleLock is held only while rule rows are answered or read. A read is a     //
+   // query made as the system: it takes none of the QBit's other locks, so no    //
+   // thread holding ruleLock ever waits for one of them.                         //
    /////////////////////////////////////////////////////////////////////////////////
-   private final transient RuleRows classificationRows = new RuleRows();
+   private final transient Object   ruleLock             = new Object();
+   private final transient RuleRows classificationRows   = new RuleRows();
    private final transient RuleRows activeRetentionRules = new RuleRows();
 
 
@@ -232,10 +246,13 @@ public class SecuredDataRuntime implements QSupplementalInstanceMetaData, AutoCl
     ** next call reads again. A question asked from inside the read itself (see
     ** RuleRows) is answered with the rules held when the read began.
     *******************************************************************************/
-   public synchronized List<QRecord> activeRetentionRules()
+   public List<QRecord> activeRetentionRules()
    {
-      return (activeRetentionRules.get(retentionVersion(), () -> SystemWrites.query(SecuredDataTables.RETENTION_RULE, new QQueryFilter()
-         .withCriteria(new QFilterCriteria("is_active", QCriteriaOperator.EQUALS, true)))));
+      synchronized(ruleLock)
+      {
+         return (activeRetentionRules.get(retentionVersion(), () -> SystemWrites.query(SecuredDataTables.RETENTION_RULE, new QQueryFilter()
+            .withCriteria(new QFilterCriteria("is_active", QCriteriaOperator.EQUALS, true)))));
+      }
    }
 
 
@@ -289,9 +306,12 @@ public class SecuredDataRuntime implements QSupplementalInstanceMetaData, AutoCl
     ** inside the read itself (see RuleRows) is answered with the rows held when
     ** the read began, and never starts another read.
     *******************************************************************************/
-   synchronized List<QRecord> classificationRows()
+   List<QRecord> classificationRows()
    {
-      return (classificationRows.get(classificationVersion(), () -> SystemWrites.query(SecuredDataTables.CLASSIFICATION, new QQueryFilter())));
+      synchronized(ruleLock)
+      {
+         return (classificationRows.get(classificationVersion(), () -> SystemWrites.query(SecuredDataTables.CLASSIFICATION, new QQueryFilter())));
+      }
    }
 
 
