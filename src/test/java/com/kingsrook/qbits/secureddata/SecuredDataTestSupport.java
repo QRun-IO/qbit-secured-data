@@ -234,6 +234,7 @@ final class SecuredDataTestSupport
     *******************************************************************************/
    static void close()
    {
+      CLOCK.beforeInstant = null;
       RUNTIMES.forEach(SecuredDataRuntime::close);
       RUNTIMES.clear();
       QContext.clear();
@@ -247,6 +248,9 @@ final class SecuredDataTestSupport
    static class MutableClock extends Clock
    {
       Instant now = NOW;
+
+      /** Run on the reading thread before every reading of the clock; a test parks a thread at a known point with it. */
+      volatile Runnable beforeInstant;
 
 
 
@@ -275,6 +279,11 @@ final class SecuredDataTestSupport
        *******************************************************************************/
       public Instant instant()
       {
+         Runnable hook = beforeInstant;
+         if(hook != null)
+         {
+            hook.run();
+         }
          return (now);
       }
    }
