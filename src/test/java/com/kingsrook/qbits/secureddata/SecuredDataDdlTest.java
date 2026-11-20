@@ -120,4 +120,73 @@ class SecuredDataDdlTest
             .isInstanceOf(java.sql.SQLException.class);
       }
    }
+
+
+
+   /*******************************************************************************
+    ** Every table the producer declares has the columns create_date and
+    ** modify_date in a database made from the DDL. The tables that were first
+    ** created without them get them from the last block of the file, which is what
+    ** an existing database runs: nullable columns that default to the current
+    ** time, so an insert that names neither still succeeds, and a block that can
+    ** be run again and then changes nothing.
+    *******************************************************************************/
+   @Test
+   void postgresDdlGivesEveryDeclaredTableTheTwoDateColumns() throws Exception
+   {
+      String url = "jdbc:h2:mem:secured_data_dates;MODE=PostgreSQL;DATABASE_TO_UPPER=FALSE;DB_CLOSE_DELAY=-1";
+      QInstance instance = SecuredDataTestSupport.setup();
+      try(Connection connection = DriverManager.getConnection(url, "sa", ""))
+      {
+         SecuredDataStandardDatesTest.run(connection, SecuredDataStandardDatesTest.ddl(false));
+         java.util.List<String> added = new java.util.ArrayList<>();
+         for(var table : SecuredDataStandardDatesTest.declared(instance))
+         {
+            if(!hasColumn(connection, table.getName(), "create_date"))
+            {
+               assertThat(hasColumn(connection, table.getName(), "modify_date")).as(table.getName()).isFalse();
+               added.add(table.getName());
+            }
+         }
+         assertThat(added).hasSize(7);
+         connection.createStatement().execute("INSERT INTO secured_data_legal_hold (table_name, reason) VALUES ('person', 'before the columns')");
+
+         SecuredDataStandardDatesTest.run(connection, SecuredDataStandardDatesTest.ddl(true));
+         for(var table : SecuredDataStandardDatesTest.declared(instance))
+         {
+            for(String column : java.util.List.of("create_date", "modify_date"))
+            {
+               try(java.sql.ResultSet columns = connection.getMetaData().getColumns(null, null, table.getName(), column))
+               {
+                  assertThat(columns.next()).as(table.getName() + "." + column).isTrue();
+                  assertThat(columns.getString("TYPE_NAME")).as(table.getName() + "." + column).isEqualTo("TIMESTAMP WITH TIME ZONE");
+                  assertThat(columns.getString("IS_NULLABLE")).as(table.getName() + "." + column).isEqualTo("YES");
+                  if(added.contains(table.getName()))
+                  {
+                     assertThat(columns.getString("COLUMN_DEF")).as(table.getName() + "." + column).isEqualTo("CURRENT_TIMESTAMP");
+                  }
+               }
+            }
+         }
+
+         connection.createStatement().execute("INSERT INTO secured_data_legal_hold (table_name, reason) VALUES ('person', 'by a release that does not know the columns')");
+         var holds = SecuredDataStandardDatesTest.rows(connection, SecuredDataTables.LEGAL_HOLD, false);
+         assertThat(holds).hasSize(2).allSatisfy(hold -> assertThat(hold.get("create_date")).isNotNull().isEqualTo(hold.get("modify_date")));
+         SecuredDataStandardDatesTest.run(connection, SecuredDataStandardDatesTest.ddl(true));
+         assertThat(SecuredDataStandardDatesTest.rows(connection, SecuredDataTables.LEGAL_HOLD, false)).isEqualTo(holds);
+      }
+   }
+
+
+
+   /*******************************************************************************
+    ** Whether a table has a column.
+    *******************************************************************************/
+   private static boolean hasColumn(Connection connection, String table, String column) throws java.sql.SQLException
+   {
+      try(java.sql.ResultSet columns = connection.getMetaData().getColumns(null, null, table, column))
+      {
+         return (columns.next());
+      }
+   }
 }

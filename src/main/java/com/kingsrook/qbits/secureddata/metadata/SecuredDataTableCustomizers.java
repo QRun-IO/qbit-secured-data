@@ -63,11 +63,16 @@ public class SecuredDataTableCustomizers implements TableCustomizerInterface
       {
          for(QRecord record : records)
          {
-            QRecord old = oldRecords.orElse(List.of()).stream().filter(row -> Objects.equals(row.getValue("id"), record.getValue("id"))).findFirst().orElse(null);
+            ///////////////////////////////////////////////////////////////////////////
+            // ids are compared as text: a request over HTTP names its row by the id //
+            // in its path, which is text, while the stored id is a number          //
+            ///////////////////////////////////////////////////////////////////////////
+            QRecord old = oldRecords.orElse(List.of()).stream().filter(row -> Objects.equals(row.getValueString("id"), record.getValueString("id"))).findFirst().orElse(null);
             QRecord effective = old == null ? new QRecord() : new QRecord(old);
             record.getValues().forEach(effective::setValue);
             validate(table, record, effective);
             Instant now = SecuredDataRuntime.current().config().getClock().instant();
+            dates(table, record, old == null, now);
             if(SecuredDataTables.LEGAL_HOLD.equals(table))
             {
                if(old == null)
@@ -82,15 +87,37 @@ public class SecuredDataTableCustomizers implements TableCustomizerInterface
                }
                continue;
             }
-            if(old == null)
-            {
-               record.setValue("create_date", now);
-            }
-            record.setValue("modify_date", now);
             record.setValue("modified_by", SecuredDataResolver.userId());
          }
       }
+      else
+      {
+         Instant now = SecuredDataRuntime.current().config().getClock().instant();
+         for(QRecord record : records)
+         {
+            dates(table, record, input instanceof InsertInput, now);
+         }
+      }
       return (records);
+   }
+
+
+
+   /*******************************************************************************
+    ** The two dates every table has, set in the write that is already being made:
+    ** a new row gets both, equal, from the clock every other time of this QBit
+    ** comes from, and a changed row a new modify date. Core has the last word on
+    ** a change: the modify date is the record version of its table, and core
+    ** moves it forward after this has run. A row of a table that is only ever
+    ** inserted (the access log, a wipe run) so keeps equal dates.
+    *******************************************************************************/
+   private static void dates(String table, QRecord record, boolean inserted, Instant now)
+   {
+      if(inserted)
+      {
+         record.setValue(SecuredDataTables.createDateField(table), now);
+      }
+      record.setValue(SecuredDataTables.modifyDateField(table), now);
    }
 
 
@@ -154,7 +181,7 @@ public class SecuredDataTableCustomizers implements TableCustomizerInterface
          {
             for(QRecord row : SystemWrites.query(table, new QQueryFilter().withCriteria(new QFilterCriteria("table_name", QCriteriaOperator.EQUALS, target))))
             {
-               if(Objects.equals(field, row.getValueString("field_name")) && !Objects.equals(row.getValue("id"), effective.getValue("id")))
+               if(Objects.equals(field, row.getValueString("field_name")) && !Objects.equals(row.getValueString("id"), effective.getValueString("id")))
                {
                   record.addError(new BadInputStatusMessage("A classification for this table and field already exists."));
                }
