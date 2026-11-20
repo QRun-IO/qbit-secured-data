@@ -31,12 +31,16 @@ import com.kingsrook.qqq.backend.core.model.metadata.tables.QTableMetaData;
 import com.kingsrook.qqq.backend.core.model.metadata.tables.SectionFactory;
 import com.kingsrook.qqq.backend.core.model.metadata.tables.UniqueKey;
 import static com.kingsrook.qbits.secureddata.metadata.SecuredDataTables.AUDIT_KEY;
+import static com.kingsrook.qbits.secureddata.metadata.SecuredDataTables.CREATE_DATE;
 import static com.kingsrook.qbits.secureddata.metadata.SecuredDataTables.LEGAL_HOLD;
+import static com.kingsrook.qbits.secureddata.metadata.SecuredDataTables.MODIFY_DATE;
 import static com.kingsrook.qbits.secureddata.metadata.SecuredDataTables.RETENTION_RULE;
 import static com.kingsrook.qbits.secureddata.metadata.SecuredDataTables.WIPE_MARKER;
 import static com.kingsrook.qbits.secureddata.metadata.SecuredDataTables.WIPE_RUN;
 import static com.kingsrook.qbits.secureddata.metadata.SecuredDataTables.base;
+import static com.kingsrook.qbits.secureddata.metadata.SecuredDataTables.createDate;
 import static com.kingsrook.qbits.secureddata.metadata.SecuredDataTables.field;
+import static com.kingsrook.qbits.secureddata.metadata.SecuredDataTables.modifyDate;
 
 /*******************************************************************************
  ** Retention policies, value-free history, legal holds and mutable audit keys.
@@ -74,8 +78,8 @@ public final class RetentionTables
          .withField(field("is_active", QFieldType.BOOLEAN).withDefaultValue(true))
          .withField(field("last_run_at", QFieldType.DATE_TIME).withIsEditable(false))
          .withField(field("last_run_count", QFieldType.INTEGER).withIsEditable(false))
-         .withField(field("create_date", QFieldType.DATE_TIME))
-         .withField(field("modify_date", QFieldType.DATE_TIME))
+         .withField(createDate("create_date"))
+         .withField(modifyDate("modify_date"))
          .withField(field("modified_by", QFieldType.STRING).withMaxLength(255));
       rule.withSection(SectionFactory.defaultT1("id", "name", "table_name", "field_names"));
       rule.withSection(SectionFactory.defaultT2("age_field_name", "age_days", "action", "overwrite_text", "audit_treatment", "archive_storage_name", "batch_size", "is_active"));
@@ -92,8 +96,11 @@ public final class RetentionTables
          .withField(field("action", QFieldType.STRING).withMaxLength(40).withIsRequired(true))
          .withField(field("wiped_at", QFieldType.DATE_TIME).withIsRequired(true))
          .withField(field("run_id", QFieldType.INTEGER).withIsRequired(true))
+         .withField(createDate(CREATE_DATE))
+         .withField(modifyDate(MODIFY_DATE))
          .withUniqueKey(new UniqueKey().withFieldNames(List.of("table_name", "record_id", "field_name")));
       marker.withSection(SectionFactory.defaultT1("id", "table_name", "record_id", "field_name", "rule_id", "action", "wiped_at", "run_id"));
+      marker.withSection(SectionFactory.defaultT3(CREATE_DATE, MODIFY_DATE));
       QTableMetaData hold = base(config, LEGAL_HOLD, "Legal hold")
          .withField(field("table_name", QFieldType.STRING).withMaxLength(255).withIsRequired(true).withPossibleValueSourceName("tables"))
          .withField(field("record_id", QFieldType.STRING).withMaxLength(255))
@@ -102,9 +109,11 @@ public final class RetentionTables
          .withField(field("placed_at", QFieldType.DATE_TIME))
          .withField(field("released_by", QFieldType.STRING).withMaxLength(255))
          .withField(field("released_at", QFieldType.DATE_TIME))
-         .withField(field("status", QFieldType.STRING).withMaxLength(20).withDefaultValue("ACTIVE"));
+         .withField(field("status", QFieldType.STRING).withMaxLength(20).withDefaultValue("ACTIVE"))
+         .withField(createDate(CREATE_DATE))
+         .withField(modifyDate(MODIFY_DATE));
       hold.withSection(SectionFactory.defaultT1("id", "table_name", "record_id", "reason", "status"));
-      hold.withSection(SectionFactory.defaultT3("placed_by", "placed_at", "released_by", "released_at"));
+      hold.withSection(SectionFactory.defaultT3("placed_by", "placed_at", "released_by", "released_at", CREATE_DATE, MODIFY_DATE));
       QTableMetaData run = base(config, WIPE_RUN, "Wipe run")
          .withField(field("rule_id", QFieldType.INTEGER).withIsRequired(true))
          .withField(field("started_at", QFieldType.DATE_TIME).withIsRequired(true))
@@ -115,9 +124,11 @@ public final class RetentionTables
          .withField(field("wiped_count", QFieldType.INTEGER))
          .withField(field("error_count", QFieldType.INTEGER))
          .withField(field("record_ids", QFieldType.STRING).withMaxLength(4000))
-         .withField(field("message", QFieldType.STRING).withMaxLength(500));
+         .withField(field("message", QFieldType.STRING).withMaxLength(500))
+         .withField(createDate(CREATE_DATE))
+         .withField(modifyDate(MODIFY_DATE));
       run.withSection(SectionFactory.defaultT1("id", "rule_id", "status", "eligible_count", "held_count", "wiped_count", "error_count"));
-      run.withSection(SectionFactory.defaultT3("started_at", "finished_at", "record_ids", "message"));
+      run.withSection(SectionFactory.defaultT3("started_at", "finished_at", "record_ids", "message", CREATE_DATE, MODIFY_DATE));
       QTableMetaData key = base(config, AUDIT_KEY, "Audit key")
          .withAuditRules(new QAuditRules().withAuditLevel(AuditLevel.NONE))
          .withoutCapabilities(Capability.TABLE_EXPORT)
@@ -127,8 +138,11 @@ public final class RetentionTables
          .withField(field("wrapped_key", QFieldType.TEXT).withIsRequired(true).withIsSensitive(true).withIsHidden(true)
             .withFieldSecurityLock(new FieldSecurityLock().withSecurityKeyType(KEY_LOCK).withDefaultBehavior(FieldSecurityLock.Behavior.DENY).withOverrideValues(List.of(KEY_LOCK_NEVER_GRANTED))))
          .withField(field("created_at", QFieldType.DATE_TIME).withIsRequired(true))
+         .withField(createDate(CREATE_DATE))
+         .withField(modifyDate(MODIFY_DATE))
          .withUniqueKey(new UniqueKey().withFieldNames(List.of("table_name", "record_id", "field_name")));
       key.withSection(SectionFactory.defaultT1("id", "table_name", "record_id", "field_name", "created_at"));
+      key.withSection(SectionFactory.defaultT3(CREATE_DATE, MODIFY_DATE));
       return (List.of(rule, marker, hold, run, key));
    }
 }
