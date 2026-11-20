@@ -666,7 +666,7 @@ class SecuredDataStandardDatesTest
    /*******************************************************************************
     ** The database RetentionTestSupport made from the shipped DDL.
     *******************************************************************************/
-   private static String url()
+   static String url()
    {
       return ("jdbc:h2:mem:" + RetentionTestSupport.BACKEND + ";MODE=PostgreSQL;DATABASE_TO_UPPER=FALSE;DB_CLOSE_DELAY=-1");
    }

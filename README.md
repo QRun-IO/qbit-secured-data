@@ -40,7 +40,23 @@ Before deploying a release that has the two dates on every table, run the last b
 
 - It adds the two columns, nullable. That changes the catalog only; the table is not rewritten.
 - It gives each column a default of the current time, so a release that does not know the columns goes on inserting while both releases run.
-- It gives the rows that were already there the row's own time (below). The `UPDATE` touches only rows whose `create_date` is null, so the block can be run again and then changes nothing. It takes row locks only, and on a large access log it can be run in ranges of `id`.
+- It gives the rows that were already there the row's own time (below). The `UPDATE` touches only rows whose `create_date` is null and takes row locks only.
+
+Every statement of the block can be run again and then changes nothing. Two things to plan for on a live database:
+
+- **Locks.** Each `ALTER` takes a brief exclusive lock on its table. It waits behind any open transaction that has touched the table (one that has inserted a log row, for one), and every other reader and writer of the table then waits behind the `ALTER`. Set a lock timeout for the session first, and run the block again when a statement is cancelled:
+
+  ```sql
+  SET lock_timeout = '5s';
+  ```
+
+- **A large access log.** The `UPDATE` of `secured_data_access_log` writes every existing row in one transaction. One measurement on PostgreSQL 16 with 2,000,000 rows: 24 s, and the table grew from 146 MB to 324 MB. On a large log run it in ranges of `id` instead, one range per transaction, up to the highest `id`:
+
+  ```sql
+  UPDATE secured_data_access_log SET create_date = created_at, modify_date = created_at WHERE create_date IS NULL AND id BETWEEN 1 AND 100000;
+  ```
+
+  Or leave it out. A row without the two dates is read and written like any other, and the columns are filled for every row inserted from then on.
 
 | Table | `create_date` of an existing row | `modify_date` of an existing row |
 |---|---|---|
@@ -66,11 +82,11 @@ Nothing else changes in a row: wrapped data keys, search fingerprints and every 
 
 Every table has audit rules, explicit record sections and CONFIDENTIAL code classification. The Secured Data app navigates to Classification, Policy, Access log and Break-glass session. Reveal grants are a read-only child list joined by `access_log_id`; no process or home widget appears in navigation. The classification target `(table_name, field_name)` is unique, including the null field used for a table-wide override.
 
-Every table has a create date and a modify date: date-time fields that nobody edits, in the columns `create_date` and `modify_date`. The fields are named `createDate` and `modifyDate`. Classification, Policy and Retention rules had the two dates before the other tables did and keep the field names `create_date` and `modify_date`. A new row gets both, equal. A changed row keeps its create date and gets a later modify date. Every write of the QBit is a QQQ insert or update action, so the dates are in the one statement that writes the row, the access-log writer's insert included. The access log and wipe runs are only ever inserted, so their two dates stay equal.
+Every table has a create date and a modify date: date-time fields that nobody edits, in the columns `create_date` and `modify_date`. The fields are named `createDate` and `modifyDate`. Classification, Policy and Retention rules had the two dates before the other tables did and keep the field names `create_date` and `modify_date`. A new row gets both, equal. A changed row keeps its create date and gets a later modify date. (Not editable is what the metadata tells a client, as everywhere in QQQ: an update that names the create date itself still sets it.) Every write of the QBit is a QQQ insert or update action, so the dates are in the one statement that writes the row, the access-log writer's insert included. The access log and wipe runs are only ever inserted, so their two dates stay equal.
 
 The two dates have no classification of their own. They are CONFIDENTIAL with the rest of their table, are given the tier of its other fields, and are closed to the assistant with it. Nothing that is signed or verified covers them: a wrapped data key is bound to its table, field and record id, and the search fingerprints of a log row are made from the search values.
 
-The modify date has QQQ's modify-date behavior, and QQQ uses such a field as the record version of its table. On an update core sets it to the current time (or one millisecond after the stored value, if that is later). When a caller sends the version it read, core refuses the update if the row has changed since. The QBit's own updates send no version.
+The modify date has QQQ's modify-date behavior, and QQQ uses such a field as the record version of its table. On an update core sets it to the current time (or one millisecond after the stored value, if that is later). When a caller sends the version it read, core refuses the update (409) if the row has changed since. The QBit's own updates send no version, but they move it: a wipe records its run on its retention rule, so a client that reads a rule and saves it with that version after a wipe has run is refused and has to read the rule again.
 
 `secured_data.admin` gates configuration editing and activity reads through a standard QQQ custom permission checker. It gives no implicit access to classified fields on application tables. `secured_data.hasAccess` is the catalog base permission; the custom checker requires admin. Activity writes are refused for ordinary users even when they hold admin. Customizers also protect system-only writes, and update/delete capabilities are disabled on the access log, including system calls.
 

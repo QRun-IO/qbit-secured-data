@@ -63,7 +63,11 @@ public class SecuredDataTableCustomizers implements TableCustomizerInterface
       {
          for(QRecord record : records)
          {
-            QRecord old = oldRecords.orElse(List.of()).stream().filter(row -> Objects.equals(row.getValue("id"), record.getValue("id"))).findFirst().orElse(null);
+            ///////////////////////////////////////////////////////////////////////////
+            // ids are compared as text: a request over HTTP names its row by the id //
+            // in its path, which is text, while the stored id is a number          //
+            ///////////////////////////////////////////////////////////////////////////
+            QRecord old = oldRecords.orElse(List.of()).stream().filter(row -> Objects.equals(row.getValueString("id"), record.getValueString("id"))).findFirst().orElse(null);
             QRecord effective = old == null ? new QRecord() : new QRecord(old);
             record.getValues().forEach(effective::setValue);
             validate(table, record, effective);
@@ -177,7 +181,7 @@ public class SecuredDataTableCustomizers implements TableCustomizerInterface
          {
             for(QRecord row : SystemWrites.query(table, new QQueryFilter().withCriteria(new QFilterCriteria("table_name", QCriteriaOperator.EQUALS, target))))
             {
-               if(Objects.equals(field, row.getValueString("field_name")) && !Objects.equals(row.getValue("id"), effective.getValue("id")))
+               if(Objects.equals(field, row.getValueString("field_name")) && !Objects.equals(row.getValueString("id"), effective.getValueString("id")))
                {
                   record.addError(new BadInputStatusMessage("A classification for this table and field already exists."));
                }

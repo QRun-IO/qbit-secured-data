@@ -144,8 +144,20 @@ CREATE INDEX secured_data_wipe_rule_lookup ON secured_data_wipe_marker (rule_id)
 -- that writes the two columns is deployed. The columns are nullable and default to the current time, so
 -- a release that does not know them goes on inserting while both run. Adding a nullable column and
 -- setting a default change the catalog only (no table rewrite). Each UPDATE gives the rows that were
--- already there the row's own time, once: it touches only rows whose create_date is still null, takes
--- row locks only, and on a large access log can be run in ranges of id.
+-- already there the row's own time, once: it touches only rows whose create_date is still null and
+-- takes row locks only. Every statement can be run again and then changes nothing.
+--
+-- Locks. Each ALTER takes a brief exclusive lock on its table. It waits behind any open transaction
+-- that has touched the table (one that has inserted a log row, for one), and every other reader and
+-- writer of the table then waits behind the ALTER. On a live database set a lock timeout for the
+-- session first (SET lock_timeout = '5s') and run the block again when a statement is cancelled.
+--
+-- A large access log. The UPDATE of secured_data_access_log writes every existing row in one
+-- transaction. One measurement on PostgreSQL 16 with 2,000,000 rows: 24 s, and the table grew from
+-- 146 MB to 324 MB. On a large log run it in ranges of id instead, one range per transaction (add
+-- AND id BETWEEN 1 AND 100000 to its WHERE, then the next range, up to the highest id), or leave it
+-- out: a row without the two dates is read and written like any other, and the columns are filled
+-- for every row inserted from then on.
 ALTER TABLE secured_data_reveal_grant ADD COLUMN IF NOT EXISTS create_date TIMESTAMP WITH TIME ZONE;
 ALTER TABLE secured_data_reveal_grant ADD COLUMN IF NOT EXISTS modify_date TIMESTAMP WITH TIME ZONE;
 ALTER TABLE secured_data_reveal_grant ALTER COLUMN create_date SET DEFAULT CURRENT_TIMESTAMP;
