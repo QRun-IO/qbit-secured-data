@@ -95,7 +95,9 @@ class SecuredDataQBitProducerTest
          assertThat(table.getAuditRules().getAuditLevel()).isEqualTo(name.equals(SecuredDataTables.AUDIT_KEY) ? AuditLevel.NONE : AuditLevel.FIELD);
          assertThat(table.getSections()).isNotEmpty();
          assertThat(SecuredDataMetadata.classification(table, null)).isEqualTo(DataClassification.CONFIDENTIAL);
-         table.getFields().values().forEach(field -> assertThat(field.getBackendName()).isEqualTo(field.getName()));
+         // A column has the name of its field. The two standard dates are always the columns create_date and modify_date.
+         table.getFields().values().forEach(field -> assertThat(field.getBackendName())
+            .isEqualTo("createDate".equals(field.getName()) ? "create_date" : "modifyDate".equals(field.getName()) ? "modify_date" : field.getName()));
       }
       assertThat(SecuredDataTables.esbTableNames()).containsExactlyElementsOf(SecuredDataTables.MAIN);
       assertThat(SecuredDataEnums.sources()).hasSize(6);
