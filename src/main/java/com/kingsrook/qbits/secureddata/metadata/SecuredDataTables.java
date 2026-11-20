@@ -32,6 +32,7 @@ import com.kingsrook.qqq.backend.core.model.metadata.audits.AuditLevel;
 import com.kingsrook.qqq.backend.core.model.metadata.audits.QAuditRules;
 import com.kingsrook.qqq.backend.core.model.metadata.code.QCodeReference;
 import com.kingsrook.qqq.backend.core.model.metadata.dashboard.QWidgetMetaData;
+import com.kingsrook.qqq.backend.core.model.metadata.fields.DynamicDefaultValueBehavior;
 import com.kingsrook.qqq.backend.core.model.metadata.fields.QFieldMetaData;
 import com.kingsrook.qqq.backend.core.model.metadata.fields.QFieldType;
 import com.kingsrook.qqq.backend.core.model.metadata.joins.JoinOn;
@@ -66,6 +67,8 @@ public final class SecuredDataTables
    public static final List<String> ALL = List.of(CLASSIFICATION, POLICY, REVEAL_GRANT, BREAK_GLASS, ACCESS_LOG, RETENTION_RULE, WIPE_MARKER, LEGAL_HOLD, WIPE_RUN, AUDIT_KEY);
    public static final List<String> MAIN = List.of(CLASSIFICATION, POLICY, ACCESS_LOG, BREAK_GLASS, RETENTION_RULE);
    public static final List<String> SYSTEM_WRITTEN = List.of(REVEAL_GRANT, BREAK_GLASS, ACCESS_LOG, WIPE_MARKER, WIPE_RUN, AUDIT_KEY);
+   public static final String CREATE_DATE = "createDate";
+   public static final String MODIFY_DATE = "modifyDate";
    public static final String REVEALS_JOIN = "secured_data_access_log_reveals";
    public static final String REVEALS_WIDGET = "securedDataReveals";
 
@@ -134,6 +137,51 @@ public final class SecuredDataTables
 
 
    /*******************************************************************************
+    ** When a row was written. Every table has this field and a modify date;
+    ** neither is editable, and the columns are create_date and modify_date.
+    *******************************************************************************/
+   static QFieldMetaData createDate(String name)
+   {
+      return (field(name, QFieldType.DATE_TIME).withBackendName("create_date").withLabel("create date")
+         .withIsEditable(false).withBehavior(DynamicDefaultValueBehavior.CREATE_DATE));
+   }
+
+
+
+   /*******************************************************************************
+    ** When a row last changed: its create date until something changes it.
+    *******************************************************************************/
+   static QFieldMetaData modifyDate(String name)
+   {
+      return (field(name, QFieldType.DATE_TIME).withBackendName("modify_date").withLabel("modify date")
+         .withIsEditable(false).withBehavior(DynamicDefaultValueBehavior.MODIFY_DATE));
+   }
+
+
+
+   /*******************************************************************************
+    ** The name of a table's create date field. Classification, policy and
+    ** retention rule had the two dates before the other tables did and keep the
+    ** field names they have always had.
+    *******************************************************************************/
+   static String createDateField(String table)
+   {
+      return (List.of(CLASSIFICATION, POLICY, RETENTION_RULE).contains(table) ? "create_date" : CREATE_DATE);
+   }
+
+
+
+   /*******************************************************************************
+    ** The name of a table's modify date field (see createDateField).
+    *******************************************************************************/
+   static String modifyDateField(String table)
+   {
+      return (List.of(CLASSIFICATION, POLICY, RETENTION_RULE).contains(table) ? "modify_date" : MODIFY_DATE);
+   }
+
+
+
+   /*******************************************************************************
     ** Define Classification.
     *******************************************************************************/
    private static QTableMetaData classification(SecuredDataQBitConfig config)
@@ -145,8 +193,8 @@ public final class SecuredDataTables
          .withField(field("mask_style", QFieldType.STRING).withMaxLength(255).withPossibleValueSourceName("secured_data_mask_style"))
          .withField(field("low_cardinality", QFieldType.BOOLEAN))
          .withField(field("notes", QFieldType.TEXT))
-         .withField(field("create_date", QFieldType.DATE_TIME))
-         .withField(field("modify_date", QFieldType.DATE_TIME))
+         .withField(createDate("create_date"))
+         .withField(modifyDate("modify_date"))
          .withField(field("modified_by", QFieldType.STRING).withMaxLength(255));
       table.withSection(SectionFactory.defaultT1("id", "table_name", "field_name", "classification"));
       table.withSection(SectionFactory.defaultT2("mask_style", "low_cardinality", "notes"));
@@ -179,8 +227,8 @@ public final class SecuredDataTables
          .withField(field("distinct_value_alert", QFieldType.INTEGER).withDefaultValue(15))
          .withField(field("min_entropy_enabled", QFieldType.BOOLEAN).withDefaultValue(true))
          .withField(field("is_active", QFieldType.BOOLEAN).withDefaultValue(true))
-         .withField(field("create_date", QFieldType.DATE_TIME))
-         .withField(field("modify_date", QFieldType.DATE_TIME))
+         .withField(createDate("create_date"))
+         .withField(modifyDate("modify_date"))
          .withField(field("modified_by", QFieldType.STRING).withMaxLength(255));
       table.withSection(SectionFactory.defaultT1("id", "name", "permission_name", "classification"));
       table.withSection(SectionFactory.defaultT2("table_name", "tier", "reveal_minutes", "daily_reveal_cap", "reason_options", "allow_free_text_reason", "require_free_text", "client_channel", "exact_match_per_hour", "miss_alert_consecutive", "distinct_value_alert", "min_entropy_enabled", "is_active"));
@@ -205,10 +253,12 @@ public final class SecuredDataTables
          .withField(field("reason_text", QFieldType.TEXT))
          .withField(field("granted_at", QFieldType.DATE_TIME).withIsRequired(true))
          .withField(field("expires_at", QFieldType.DATE_TIME).withIsRequired(true))
-         .withField(field("access_log_id", QFieldType.INTEGER).withIsRequired(true));
+         .withField(field("access_log_id", QFieldType.INTEGER).withIsRequired(true))
+         .withField(createDate(CREATE_DATE))
+         .withField(modifyDate(MODIFY_DATE));
       table.withSection(SectionFactory.defaultT1("id", "user_id", "user_name", "table_name"));
       table.withSection(SectionFactory.defaultT2("record_id", "field_name", "reason", "reason_text", "access_log_id"));
-      table.withSection(SectionFactory.defaultT3("granted_at", "expires_at"));
+      table.withSection(SectionFactory.defaultT3("granted_at", "expires_at", CREATE_DATE, MODIFY_DATE));
       return (table);
    }
 
@@ -230,10 +280,12 @@ public final class SecuredDataTables
          .withField(field("expires_at", QFieldType.DATE_TIME).withIsRequired(true))
          .withField(field("ended_at", QFieldType.DATE_TIME))
          .withField(field("ended_by", QFieldType.STRING).withMaxLength(255))
-         .withField(field("status", QFieldType.STRING).withMaxLength(255).withDefaultValue("ACTIVE").withPossibleValueSourceName("secured_data_break_glass_status"));
+         .withField(field("status", QFieldType.STRING).withMaxLength(255).withDefaultValue("ACTIVE").withPossibleValueSourceName("secured_data_break_glass_status"))
+         .withField(createDate(CREATE_DATE))
+         .withField(modifyDate(MODIFY_DATE));
       table.withSection(SectionFactory.defaultT1("id", "user_id", "user_name", "reason"));
       table.withSection(SectionFactory.defaultT2("reason_text", "classification_ceiling", "table_name", "ended_by", "status"));
-      table.withSection(SectionFactory.defaultT3("started_at", "expires_at", "ended_at"));
+      table.withSection(SectionFactory.defaultT3("started_at", "expires_at", "ended_at", CREATE_DATE, MODIFY_DATE));
       return (table);
    }
 
@@ -261,10 +313,12 @@ public final class SecuredDataTables
          .withField(field("break_glass_id", QFieldType.INTEGER))
          .withField(field("created_at", QFieldType.DATE_TIME).withIsRequired(true))
          .withField(field("search_value_fingerprints", QFieldType.TEXT))
-         .withField(field("rule_id", QFieldType.INTEGER));
+         .withField(field("rule_id", QFieldType.INTEGER))
+         .withField(createDate(CREATE_DATE))
+         .withField(modifyDate(MODIFY_DATE));
       table.withSection(SectionFactory.defaultT1("id", "event_type", "user_id", "user_name"));
       table.withSection(SectionFactory.defaultT2("table_name", "record_id", "field_name", "record_count", "action_name", "reason", "reason_text", "client_channel", "outcome", "anomaly_flag", "break_glass_id", "rule_id", "search_value_fingerprints"));
-      table.withSection(SectionFactory.defaultT3("created_at"));
+      table.withSection(SectionFactory.defaultT3("created_at", CREATE_DATE, MODIFY_DATE));
       table.withSection(SectionFactory.customT2("reveals", new QIcon("visibility")).withLabel("Reveals").withWidgetName(REVEALS_WIDGET));
       return (table);
    }
