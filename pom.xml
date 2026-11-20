@@ -25,7 +25,7 @@
       <qqq.version>4.1.0-RC.26</qqq.version> <!-- feeds qbit-build-parent's qqq-bom-pom import -->
       <!-- QQQ 4.1.0-RC.15 ships UI API 1.6.0, field access and audit value protection -->
       <qqq.snapshot.version>4.1.0-RC.26</qqq.snapshot.version>
-      <revision>0.1.0-RC.8</revision>
+      <revision>0.1.0-RC.9</revision>
       <maven.compiler.source>21</maven.compiler.source>
       <maven.compiler.target>21</maven.compiler.target>
       <jacoco.version>0.8.15</jacoco.version>
