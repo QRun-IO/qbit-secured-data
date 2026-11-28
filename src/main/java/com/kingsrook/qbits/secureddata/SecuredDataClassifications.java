@@ -24,9 +24,9 @@ package com.kingsrook.qbits.secureddata;
 import java.util.Collection;
 import java.util.Objects;
 import com.kingsrook.qbits.secureddata.support.SecuredDataMetadata;
-import com.kingsrook.qqq.backend.core.actions.ai.DataClassification;
 import com.kingsrook.qqq.backend.core.model.data.QRecord;
 import com.kingsrook.qqq.backend.core.model.metadata.fields.QFieldMetaData;
+import com.kingsrook.qqq.backend.core.model.metadata.security.DataClassification;
 import com.kingsrook.qqq.backend.core.model.metadata.tables.QTableMetaData;
 
 
