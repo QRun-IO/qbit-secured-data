@@ -102,7 +102,7 @@ Code metadata establishes defaults using the core APIs:
 
 ```java
 import com.kingsrook.qqq.backend.core.actions.ai.AiFieldMetaData;
-import com.kingsrook.qqq.backend.core.actions.ai.DataClassification;
+import com.kingsrook.qqq.backend.core.model.metadata.security.DataClassification;
 
 email.withSupplementalMetaData(
    new AiFieldMetaData().withClassification(DataClassification.PII));

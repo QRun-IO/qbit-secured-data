@@ -22,12 +22,12 @@ package com.kingsrook.qbits.secureddata;
 
 import java.io.Serializable;
 import com.kingsrook.qbits.secureddata.retention.RetentionRules;
-import com.kingsrook.qqq.backend.core.actions.ai.DataClassification;
 import com.kingsrook.qqq.backend.core.actions.audits.AuditValueProtectorInterface;
 import com.kingsrook.qqq.backend.core.actions.audits.DMLAuditAction.DMLType;
 import com.kingsrook.qqq.backend.core.actions.audits.ProtectedAuditValues;
 import com.kingsrook.qqq.backend.core.actions.permissions.fieldaccess.ClassifiedValueTokens;
 import com.kingsrook.qqq.backend.core.model.metadata.fields.QFieldMetaData;
+import com.kingsrook.qqq.backend.core.model.metadata.security.DataClassification;
 import com.kingsrook.qqq.backend.core.model.metadata.tables.QTableMetaData;
 
 /*******************************************************************************
