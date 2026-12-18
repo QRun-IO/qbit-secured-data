@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -69,7 +74,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RetentionProofTest
 {
    private static final SecureRandom RANDOM = new SecureRandom();
-   private static final String OTHER_KEY = "/v79vLu6ubi3trW0s7KxsK+uraypqKempaSjoqGgn56dnJuamZiXlpU=";
+   private static final String OTHER_KEY = RetentionTestSupport.newKey();
 
 
 

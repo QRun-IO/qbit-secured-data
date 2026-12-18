@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -46,30 +51,60 @@ import com.kingsrook.qqq.middleware.javalin.QJavalinImplementation;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.*;
-import static org.assertj.core.api.Assertions.*;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.close;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.insert;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.person;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.policyRow;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.setup;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.user;
+import static org.assertj.core.api.Assertions.assertThat;
 
+
+/***************************************************************************
+ ** Exercise Secured Data through the HTTP middleware.
+ **************************************************************************/
 class SecuredDataHttpTest
 {
    QApplicationJavalinServer server;
    int port;
 
+
+
+   /***************************************************************************
+    ** Stop the server and release the runtime.
+    **************************************************************************/
    @AfterEach
    void cleanup()
    {
-      if(server != null) server.stop();
+      if(server != null)
+      {
+         server.stop();
+      }
       QJavalinImplementation.setSessionCookieHttpOnly(false);
       close();
    }
 
+
+
+   /***************************************************************************
+    ** Configure sessions for middleware tests.
+    **************************************************************************/
    public static class Sessions implements QAuthenticationModuleCustomizerInterface
    {
+      /***************************************************************************
+       ** Attach the test permissions to the session.
+       **************************************************************************/
       public void customizeSession(QInstance instance, QSession session, Map<String, Object> context)
       {
          session.setPermissions(java.util.Set.of("person.read", "cs_admin"));
       }
    }
 
+
+
+   /***************************************************************************
+    ** Start the test server.
+    **************************************************************************/
    void start() throws Exception
    {
       QInstance instance = setup();
@@ -79,7 +114,10 @@ class SecuredDataHttpTest
       insert("person", new QRecord().withValue("id", 1).withValue("email", "HTTP-CANARY@example.invalid"));
       server = new QApplicationJavalinServer(new AbstractQQQApplication()
       {
-         public QInstance defineQInstance() { return instance; }
+         public QInstance defineQInstance()
+         {
+            return instance;
+         }
       }).withPort(0).withServeFrontendNext(false).withServeFrontendMaterialDashboard(false).withServeLegacyUnversionedMiddlewareAPI(false).withStrictUiApiRoutes(true);
       server.start();
       var serviceField = QApplicationJavalinServer.class.getDeclaredField("service");
@@ -87,14 +125,30 @@ class SecuredDataHttpTest
       port = ((io.javalin.Javalin) serviceField.get(server)).port();
    }
 
+
+
+   /***************************************************************************
+    ** Send a request with the selected client and optional body.
+    **************************************************************************/
    HttpResponse<String> request(String path, String body, boolean assistant) throws Exception
    {
       var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/qqq/v1" + path)).header("Cookie", "sessionUUID=phase-c-user");
-      if(assistant) builder.header("X-QQQ-Client", "assistant");
-      if(body != null) builder.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body));
+      if(assistant)
+      {
+         builder.header("X-QQQ-Client", "assistant");
+      }
+      if(body != null)
+      {
+         builder.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body));
+      }
       return HttpClient.newHttpClient().send(builder.build(), HttpResponse.BodyHandlers.ofString());
    }
 
+
+
+   /***************************************************************************
+    ** Exercise reveal options, status and limits over HTTP.
+    **************************************************************************/
    @Test
    void optionsRevealStatusAndCapThroughRealMiddleware() throws Exception
    {
@@ -130,12 +184,24 @@ class SecuredDataHttpTest
       assertThat(body.getString("traceId")).isNotBlank();
    }
 
+
+
+   /***************************************************************************
+    ** Restrict notification recipients to Secured Data administrators.
+    **************************************************************************/
    @Test
    void notificationTargetsOnlySecuredDataAdmins() throws Exception
    {
       Class<?> signalType;
-      try { signalType = Class.forName("com.kingsrook.qqq.backend.core.alerts.NotificationSignal"); }
-      catch(ClassNotFoundException expected) { org.junit.jupiter.api.Assumptions.assumeTrue(false, "Installed core lacks notification SPI #1125"); return; }
+      try
+      {
+         signalType = Class.forName("com.kingsrook.qqq.backend.core.alerts.NotificationSignal");
+      }
+      catch(ClassNotFoundException expected)
+      {
+         org.junit.jupiter.api.Assumptions.assumeTrue(false, "Installed core lacks notification SPI #1125");
+         return;
+      }
       var instance = setup();
       Bell.signal = null;
       AlertsInstanceMetaData.ofOrWithNew(instance).withSink(new QCodeReference(Bell.class));
@@ -143,7 +209,14 @@ class SecuredDataHttpTest
       var setter = metadata.getClass().getDeclaredMethod("setLoadedSink", AlertSinkInterface.class);
       setter.setAccessible(true);
       setter.invoke(metadata, java.lang.reflect.Proxy.newProxyInstance(AlertSinkInterface.class.getClassLoader(), new Class<?>[] {AlertSinkInterface.class},
-         (proxy, method, args) -> { if(method.getName().equals("notify")) Bell.signal = args[0]; return null; }));
+         (proxy, method, args) ->
+         {
+            if(method.getName().equals("notify"))
+            {
+               Bell.signal = args[0];
+            }
+            return null;
+         }));
       QContext.setQSession(user("u1", BreakGlassService.START + ".hasAccess"));
       new BreakGlassService().start("Urgent incident investigation", 60, null, null);
       assertThat(Bell.signal).isNotNull();
@@ -151,11 +224,40 @@ class SecuredDataHttpTest
       assertThat((List<?>) audience.getClass().getMethod("getValues").invoke(audience)).isEqualTo(List.of("secured_data.admin"));
    }
 
+
+
+   /***************************************************************************
+    ** Capture notification signals.
+    **************************************************************************/
    public static class Bell implements AlertSinkInterface
    {
       static Object signal;
-      public void raise(AlertSignal ignored) { }
-      public void resolve(AlertResolution ignored) { }
-      public void heartbeat(String key, Instant at) { }
+
+
+
+      /***************************************************************************
+       ** Ignore ordinary alerts.
+       **************************************************************************/
+      public void raise(AlertSignal ignored)
+      {
+      }
+
+
+
+      /***************************************************************************
+       ** Ignore alert resolutions.
+       **************************************************************************/
+      public void resolve(AlertResolution ignored)
+      {
+      }
+
+
+
+      /***************************************************************************
+       ** Ignore heartbeats.
+       **************************************************************************/
+      public void heartbeat(String key, Instant at)
+      {
+      }
    }
 }

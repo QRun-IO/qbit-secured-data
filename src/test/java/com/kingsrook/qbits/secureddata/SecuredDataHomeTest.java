@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -33,19 +38,52 @@ import com.kingsrook.qqq.backend.core.model.dashboard.widgets.RawHTML;
 import com.kingsrook.qqq.backend.core.model.data.QRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.*;
-import static org.assertj.core.api.Assertions.*;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.NOW;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.classification;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.close;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.delete;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.insert;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.logs;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.person;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.policy;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.setup;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.update;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.user;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+
+/***************************************************************************
+ ** Check the Secured Data dashboard and its access rules.
+ **************************************************************************/
 class SecuredDataHomeTest
 {
-   @AfterEach void cleanup() { close(); }
+   /***************************************************************************
+    ** Release the test runtime.
+    **************************************************************************/
+   @AfterEach
+   void cleanup()
+   {
+      close();
+   }
 
+
+
+   /***************************************************************************
+    ** Load the home screen.
+    **************************************************************************/
    String home() throws Exception
    {
       return ((RawHTML) new SecuredDataApp.HomeRenderer().render(new RenderWidgetInput()).getWidgetData()).getHtml();
    }
 
-   @Test void emptyStateAndNav() throws Exception
+
+
+   /***************************************************************************
+    ** Check navigation and the empty dashboard.
+    **************************************************************************/
+   @Test
+   void emptyStateAndNav() throws Exception
    {
       var instance = setup();
       QContext.setQSession(user("admin", "secured_data.admin"));
@@ -61,28 +99,42 @@ class SecuredDataHomeTest
       assertThat(instance.getTable(SecuredDataTables.ACCESS_LOG).getSections()).anyMatch(s -> SecuredDataTables.REVEALS_WIDGET.equals(s.getWidgetName()));
    }
 
-   @Test void seededKpisOrderingLimitsLinksAndEveryWidget() throws Exception
+
+
+   /***************************************************************************
+    ** Verify populated widgets, ordering, limits and links.
+    **************************************************************************/
+   @Test
+   void seededKpisOrderingLimitsLinksAndEveryWidget() throws Exception
    {
       setup(c -> c.withTablePathPrefix("/admin/data").withAccessLogQueueCapacity(1));
       QContext.setQSession(user("admin", "secured_data.admin"));
       for(int i = 0; i < 15; i++)
+      {
          SecuredDataAnomaliesTest.seed(ActivityLog.row("REVEAL", "person", "ALLOWED").withValue("user_id", i < 12 ? "alice" : "bob")
             .withValue("user_name", i < 12 ? "Alice <b>" : "Bob").withValue("reason", i < 11 ? "Customer support" : "Case review")
             .withValue("record_id", String.valueOf(i)).withValue("field_name", "email").withValue("client_channel", "web")
             .withValue("created_at", NOW.minusSeconds(i)).withValue("anomaly_flag", i == 0));
+      }
       SecuredDataAnomaliesTest.seed(ActivityLog.row("REVEAL", "person", "ALLOWED").withValue("created_at", NOW.minusSeconds(31 * 86400L)));
       SecuredDataAnomaliesTest.seed(ActivityLog.row("REVEAL", "person", "ALLOWED").withValue("created_at", NOW.plusSeconds(60)));
       for(String type : List.of("BREAK_GLASS_START", "BREAK_GLASS_END", "BREAK_GLASS_EXPIRED", "FILTER_DENIED"))
+      {
          SecuredDataAnomaliesTest.seed(ActivityLog.row(type, "person", "ALLOWED"));
+      }
       SecuredDataAnomaliesTest.seed(ActivityLog.row("EXACT_MATCH_FILTER", "person", "REFUSED"));
       SecuredDataAnomaliesTest.seed(ActivityLog.row("FILTER_DENIED", "person", "DENIED").withValue("created_at", NOW.minusSeconds(8 * 86400L)));
       for(int i = 0; i < 2; i++)
+      {
          insert(SecuredDataTables.REVEAL_GRANT, new QRecord().withValue("user_id", "alice").withValue("table_name", "person")
             .withValue("record_id", "1").withValue("field_name", "email").withValue("granted_at", NOW.minusSeconds(60))
             .withValue("expires_at", NOW.plusSeconds(i == 0 ? 60 : 0)).withValue("access_log_id", 1));
+      }
       for(int i = 0; i < 3; i++)
+      {
          insert(SecuredDataTables.BREAK_GLASS, new QRecord().withValue("user_id", "alice").withValue("started_at", NOW.minusSeconds(60))
             .withValue("expires_at", NOW.plusSeconds(i == 0 ? 60 : 0)).withValue("status", i == 2 ? "ENDED" : "ACTIVE"));
+      }
       var policy = policy("role", "PII", "MASKED");
       update(SecuredDataTables.POLICY, new QRecord().withValue("id", policy.getValue("id")).withValue("name", "Changed"));
       delete(SecuredDataTables.POLICY, policy);
@@ -115,13 +167,25 @@ class SecuredDataHomeTest
       assertThat(html.split("<section ", -1)).hasSize(7);
    }
 
-   @Test void viewerWithoutAdminCannotReadHome() throws Exception
+
+
+   /***************************************************************************
+    ** Deny dashboard access to a non-administrator.
+    **************************************************************************/
+   @Test
+   void viewerWithoutAdminCannotReadHome() throws Exception
    {
       setup();
       assertThatThrownBy(SecuredDataHomeData::load).isInstanceOf(com.kingsrook.qqq.backend.core.exceptions.QPermissionDeniedException.class);
    }
 
-   @Test void classificationMutationsAreValueFreeAndAttributed() throws Exception
+
+
+   /***************************************************************************
+    ** Record the actor without logging classified values.
+    **************************************************************************/
+   @Test
+   void classificationMutationsAreValueFreeAndAttributed() throws Exception
    {
       setup();
       QContext.setQSession(user("admin", "secured_data.admin"));
@@ -132,7 +196,8 @@ class SecuredDataHomeTest
          .withRecord(new QRecord().withValue("id", row.getValue("id")).withValue("classification", "PHI")));
       new com.kingsrook.qqq.backend.core.actions.tables.DeleteAction().execute(new com.kingsrook.qqq.backend.core.model.actions.tables.delete.DeleteInput(SecuredDataTables.CLASSIFICATION)
          .withPrimaryKeys(List.of(row.getValue("id"))));
-      assertThat(logs()).hasSize(3).allSatisfy(r -> {
+      assertThat(logs()).hasSize(3).allSatisfy(r ->
+      {
          assertThat(r.getValueString("user_id")).isEqualTo("admin");
          assertThat(r.getValueString("record_id")).isEqualTo(row.getValueString("id"));
          assertThat(r.getValueString("event_type")).isEqualTo("CLASSIFICATION_CHANGE");

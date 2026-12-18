@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -223,4 +228,23 @@ class SecuredDataQBitProducerTest
       assertThat(SecuredDataClassifications.effective(table, "email")).isEqualTo(DataClassification.PII);
    }
 
+
+
+   /***************************************************************************
+    ** Reject an unsafe host before the producer registers metadata or a runtime.
+    ***************************************************************************/
+   @Test
+   void requiresExplicitCorePermissionEnforcement()
+   {
+      for(Boolean enforcement : java.util.Arrays.asList(null, false))
+      {
+         QInstance instance = base().withEnforcePermissionsInCoreActions(enforcement);
+         SecuredDataQBitProducer producer = new SecuredDataQBitProducer().withQBitConfig(new SecuredDataQBitConfig());
+         assertThatThrownBy(() -> producer.produce(instance))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("withEnforcePermissionsInCoreActions(true)");
+         assertThat(instance.getQBits()).isNullOrEmpty();
+         assertThat(instance.getTables()).isNullOrEmpty();
+      }
+   }
 }

@@ -12,15 +12,18 @@ Field access (#1172), classified-value tokens and audit-value protection (#1182)
 
 ## Install and register
 
+This candidate targets QQQ `4.3.0-RC.1`. Set Core permission enforcement to `true` before registration. An unset or disabled flag raises `IllegalStateException` before the producer registers metadata.
+
 ```xml
 <dependency>
    <groupId>com.kingsrook.qbits</groupId>
    <artifactId>qbit-secured-data</artifactId>
-   <version>0.1.0-RC.1</version>
+   <version>0.1.0-RC.11</version>
 </dependency>
 ```
 
 ```java
+qInstance.withEnforcePermissionsInCoreActions(true);
 new SecuredDataQBitProducer()
    .withQBitConfig(new SecuredDataQBitConfig()
       .withBackendName("rdbms")
@@ -296,3 +299,12 @@ Field-access and audit-token stand-ins and reflective bridges have been removed.
 ## License
 
 [Apache License 2.0](LICENSE). Copyright Kingsrook, LLC.
+
+## Build, install and use the QQQ 4.3 candidate
+
+Use Java 21. Make sure Maven can resolve QQQ 4.3.0-RC.1, qbit-build-parent 3.0.0-RC.1 and any required sibling QBits.
+Run `bash ./mvnw -B install` from the repository root to test and install the candidate locally.
+Add `com.kingsrook.qbits:qbit-secured-data:0.1.0-RC.11` to a test application. The entry point is `com.kingsrook.qbits.secureddata.SecuredDataQBitProducer`.
+
+The release target is the Product tier of KofTwentyTwo standards 1.2.1. Certification is pending.
+See [contribution guidelines](CONTRIBUTING.md) and [security reporting and support](SECURITY.md).

@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -128,6 +133,11 @@ public class SecuredDataQBitProducer implements QBitMetaDataProducer<SecuredData
    @Override
    public MetaDataProducerMultiOutput produce(QInstance qInstance) throws QException
    {
+      if(!Boolean.TRUE.equals(qInstance.getEnforcePermissionsInCoreActions()))
+      {
+         throw (new IllegalStateException("Secured Data requires QInstance.withEnforcePermissionsInCoreActions(true) before registration."));
+      }
+
       qBitConfig.validate();
       if(qInstance.getSupplementalMetaData(SecuredDataRuntime.NAME) != null)
       {

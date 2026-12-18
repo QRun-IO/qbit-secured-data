@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -85,6 +90,11 @@ class SecuredDataAccessLoggerTest
       close();
    }
 
+
+
+   /***************************************************************************
+    ** Build a field access event for the logger.
+    **************************************************************************/
    static FieldAccessEvent event(FieldAccessEventType type, FieldAccessOutcome outcome, String fingerprint)
    {
       return (new FieldAccessEvent().withType(type).withOutcome(outcome).withTableName("person").withFieldNames(List.of("email"))
@@ -139,7 +149,7 @@ class SecuredDataAccessLoggerTest
          resolver.onAccess(event(FieldAccessEventType.EXACT_MATCH_FILTER, FieldAccessOutcome.NO_MATCH, resolver.fingerprintSearchValue("same")));
       }
       SecuredDataRuntime.current().logger().flush();
-      assertThat(logs().stream().filter(row -> Boolean.TRUE.equals(row.getValueBoolean("anomaly_flag")))) .hasSize(1);
+      assertThat(logs().stream().filter(row -> Boolean.TRUE.equals(row.getValueBoolean("anomaly_flag")))).hasSize(1);
       assertThat(AlertsSink.signals).hasSize(1);
       assertThat(AlertsSink.signals.getFirst().getDedupKey()).isEqualTo("secured_data.enumeration:u1:person.email:2026-10-13");
       assertThat(AlertsSink.signals.getFirst().getAlertTypeName()).isEqualTo("secured_data.enumeration");
@@ -200,7 +210,7 @@ class SecuredDataAccessLoggerTest
       assertThat(view.getValueString("field_name")).isEqualTo("email,ssn");
       assertThat(view.getValueString("client_channel")).isEqualTo("assistant");
       assertThat(JsonUtils.toObject(view.getValueString("record_id"), Integer[].class)).hasSize(50);
-      assertThat(logs().stream().anyMatch(row -> "FILTER_DENIED".equals(row.getValueString("event_type")))) .isTrue();
+      assertThat(logs().stream().anyMatch(row -> "FILTER_DENIED".equals(row.getValueString("event_type")))).isTrue();
       SecuredDataRuntime.current().config().withViewLogClassifications(Set.of(DataClassification.CONFIDENTIAL));
       classification("notes", "CONFIDENTIAL");
       logger.onAccess(event(FieldAccessEventType.VIEW, null, null).withFieldNames(List.of("notes", "email")));
@@ -307,7 +317,7 @@ class SecuredDataAccessLoggerTest
       resolver.onAccess(event(FieldAccessEventType.EXACT_MATCH_FILTER, FieldAccessOutcome.NO_MATCH, resolver.fingerprintSearchValue("same")));
       SecuredDataRuntime.current().logger().flush();
       assertThat(AlertsSink.signals).hasSize(1);
-      assertThat(logs().stream().filter(row -> Boolean.TRUE.equals(row.getValueBoolean("anomaly_flag")))) .hasSize(1);
+      assertThat(logs().stream().filter(row -> Boolean.TRUE.equals(row.getValueBoolean("anomaly_flag")))).hasSize(1);
    }
 
    /*******************************************************************************

@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -37,13 +42,38 @@ import com.kingsrook.qqq.backend.core.model.data.QRecord;
 import com.kingsrook.qqq.backend.core.model.metadata.code.QCodeReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.*;
-import static org.assertj.core.api.Assertions.*;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.CLOCK;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.NOW;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.close;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.insert;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.logs;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.person;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.policyRow;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.setup;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.user;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+
+/***************************************************************************
+ ** Exercise reveal and search anomaly thresholds.
+ **************************************************************************/
 class SecuredDataAnomaliesTest
 {
-   @AfterEach void cleanup() { close(); }
+   /***************************************************************************
+    ** Release the test runtime.
+    **************************************************************************/
+   @AfterEach
+   void cleanup()
+   {
+      close();
+   }
 
+
+
+   /***************************************************************************
+    ** Configure the anomaly fixture.
+    **************************************************************************/
    void init(java.util.function.Consumer<SecuredDataQBitConfig> config) throws Exception
    {
       var instance = setup(config);
@@ -51,39 +81,77 @@ class SecuredDataAnomaliesTest
       AlertsInstanceMetaData.ofOrWithNew(instance).withSink(new QCodeReference(SecuredDataAccessLoggerTest.AlertsSink.class));
    }
 
+
+
+   /***************************************************************************
+    ** Record a reveal for a single record.
+    **************************************************************************/
    QRecord reveal(int record) throws Exception
    {
       return insert(SecuredDataTables.ACCESS_LOG, ActivityLog.row("REVEAL", "person", "ALLOWED")
          .withValue("record_id", String.valueOf(record)).withValue("field_name", "email"));
    }
 
+
+
+   /***************************************************************************
+    ** Seed the access log.
+    **************************************************************************/
    static void seed(QRecord row) throws Exception
    {
       SystemWrites.call(() -> new InsertAction().execute(new InsertInput(SecuredDataTables.ACCESS_LOG).withRecord(row)));
    }
 
+
+
+   /***************************************************************************
+    ** Count emitted alerts.
+    **************************************************************************/
    void alertCount(int count)
    {
       assertThat(SecuredDataAccessLoggerTest.AlertsSink.signals).filteredOn(s -> "secured_data.anomaly".equals(s.getAlertTypeName())).hasSize(count)
          .allSatisfy(s -> assertThat(s.getDedupKey()).isEqualTo("secured_data.anomaly:u1:2026-10-13"));
    }
 
-   @Test void minimumTenAndZeroDaysMedian() throws Exception
+
+
+   /***************************************************************************
+    ** Include inactive days in the median and require ten reveals.
+    **************************************************************************/
+   @Test
+   void minimumTenAndZeroDaysMedian() throws Exception
    {
       init(c -> {});
-      for(int i = 0; i < 9; i++) assertThat(reveal(1).getValueBoolean("anomaly_flag")).isFalse();
+      for(int i = 0; i < 9; i++)
+      {
+         assertThat(reveal(1).getValueBoolean("anomaly_flag")).isFalse();
+      }
       alertCount(0);
       assertThat(reveal(1).getValueBoolean("anomaly_flag")).isTrue();
       alertCount(1);
    }
 
-   @Test void strictlyAboveThreeTimesMedianAndDailyCacheRollover() throws Exception
+
+
+   /***************************************************************************
+    ** Check the strict median threshold and daily cache rollover.
+    **************************************************************************/
+   @Test
+   void strictlyAboveThreeTimesMedianAndDailyCacheRollover() throws Exception
    {
       init(c -> {});
       for(int day = 1; day <= 30; day++)
-         for(int i = 0; i < 4; i++) seed(ActivityLog.row("REVEAL", "person", "ALLOWED").withValue("record_id", "1")
-            .withValue("created_at", NOW.truncatedTo(ChronoUnit.DAYS).minus(day, ChronoUnit.DAYS).plusSeconds(i)));
-      for(int i = 0; i < 12; i++) assertThat(reveal(1).getValueBoolean("anomaly_flag")).isFalse();
+      {
+         for(int i = 0; i < 4; i++)
+         {
+            seed(ActivityLog.row("REVEAL", "person", "ALLOWED").withValue("record_id", "1")
+               .withValue("created_at", NOW.truncatedTo(ChronoUnit.DAYS).minus(day, ChronoUnit.DAYS).plusSeconds(i)));
+         }
+      }
+      for(int i = 0; i < 12; i++)
+      {
+         assertThat(reveal(1).getValueBoolean("anomaly_flag")).isFalse();
+      }
       alertCount(0);
       assertThat(reveal(1).getValueBoolean("anomaly_flag")).isTrue();
       alertCount(1);
@@ -91,10 +159,19 @@ class SecuredDataAnomaliesTest
       assertThat(reveal(1).getValueBoolean("anomaly_flag")).isFalse();
    }
 
-   @Test void distinctRecordBoundaryDuplicatesOtherUsersAndExpiredRows() throws Exception
+
+
+   /***************************************************************************
+    ** Exclude duplicates, other users and expired entries from the count.
+    **************************************************************************/
+   @Test
+   void distinctRecordBoundaryDuplicatesOtherUsersAndExpiredRows() throws Exception
    {
       init(c -> c.withAnomalyMinimumDailyReveals(1000));
-      for(int i = 0; i < 20; i++) assertThat(reveal(i).getValueBoolean("anomaly_flag")).isFalse();
+      for(int i = 0; i < 20; i++)
+      {
+         assertThat(reveal(i).getValueBoolean("anomaly_flag")).isFalse();
+      }
       assertThat(reveal(0).getValueBoolean("anomaly_flag")).isFalse();
       seed(ActivityLog.row("REVEAL", "person", "ALLOWED").withValue("user_id", "other").withValue("record_id", "999"));
       seed(ActivityLog.row("REVEAL", "person", "ALLOWED").withValue("record_id", "998").withValue("created_at", NOW.minusSeconds(3600)));
@@ -105,11 +182,20 @@ class SecuredDataAnomaliesTest
       assertThat(reveal(21).getValueBoolean("anomaly_flag")).isFalse();
    }
 
-   @Test void exactMatchFiftyFirstQueuedSearchFlagsWithoutEnumerationAlert() throws Exception
+
+
+   /***************************************************************************
+    ** Flag the fifty-first search without raising an enumeration alert.
+    **************************************************************************/
+   @Test
+   void exactMatchFiftyFirstQueuedSearchFlagsWithoutEnumerationAlert() throws Exception
    {
       init(c -> c.withExactMatchPerHour(0).withMissAlertConsecutive(0).withDistinctValueAlert(0));
       var logger = SecuredDataRuntime.current().logger();
-      for(int i = 0; i < 50; i++) logger.onAccess(SecuredDataAccessLoggerTest.event(FieldAccessEventType.EXACT_MATCH_FILTER, FieldAccessOutcome.MATCH, "hash"));
+      for(int i = 0; i < 50; i++)
+      {
+         logger.onAccess(SecuredDataAccessLoggerTest.event(FieldAccessEventType.EXACT_MATCH_FILTER, FieldAccessOutcome.MATCH, "hash"));
+      }
       logger.flush();
       assertThat(logs()).allSatisfy(row -> assertThat(row.getValueBoolean("anomaly_flag")).isFalse());
       alertCount(0);
@@ -119,7 +205,13 @@ class SecuredDataAnomaliesTest
       alertCount(1);
    }
 
-   @Test void configurableThresholdsAndMissingAlertSink() throws Exception
+
+
+   /***************************************************************************
+    ** Exercise custom thresholds without an alert sink.
+    **************************************************************************/
+   @Test
+   void configurableThresholdsAndMissingAlertSink() throws Exception
    {
       setup(c -> c.withAnomalyDailyMedianMultiplier(2).withAnomalyMinimumDailyReveals(3).withAnomalyDistinctRecordsPerHour(2).withAnomalyExactMatchesPerHour(2));
       assertThat(reveal(1).getValueBoolean("anomaly_flag")).isFalse();
@@ -133,7 +225,13 @@ class SecuredDataAnomaliesTest
       }
    }
 
-   @Test void actualRevealServiceBreakGlassAndCapFlagAndAlert() throws Exception
+
+
+   /***************************************************************************
+    ** Check anomaly flags and alerts through the reveal service.
+    **************************************************************************/
+   @Test
+   void actualRevealServiceBreakGlassAndCapFlagAndAlert() throws Exception
    {
       init(c -> c.withAnomalyMinimumDailyReveals(1));
       insert(SecuredDataTables.POLICY, policyRow("cs_admin", "PII", "REVEALABLE").withValue("daily_reveal_cap", 1));
@@ -151,13 +249,28 @@ class SecuredDataAnomaliesTest
          .satisfies(r -> assertThat(r.getValueBoolean("anomaly_flag")).isTrue());
    }
 
-   @Test void invalidThresholdsRejected() throws Exception
+
+
+   /***************************************************************************
+    ** Reject nonpositive thresholds.
+    **************************************************************************/
+   @Test
+   void invalidThresholdsRejected() throws Exception
    {
       for(var config : List.of(new SecuredDataQBitConfig().withAnomalyDailyMedianMultiplier(0), new SecuredDataQBitConfig().withAnomalyMinimumDailyReveals(0),
          new SecuredDataQBitConfig().withAnomalyDistinctRecordsPerHour(0), new SecuredDataQBitConfig().withAnomalyExactMatchesPerHour(0)))
+      {
          assertThatThrownBy(config::validate).isInstanceOf(IllegalArgumentException.class);
+      }
    }
-   @Test void exactMatchCounterIsScopedToFieldTableUserAndHour() throws Exception
+
+
+
+   /***************************************************************************
+    ** Count exact matches separately by field, table, user and hour.
+    **************************************************************************/
+   @Test
+   void exactMatchCounterIsScopedToFieldTableUserAndHour() throws Exception
    {
       init(c -> c.withAnomalyExactMatchesPerHour(2));
       seed(ActivityLog.row("EXACT_MATCH_FILTER", "person", "MATCH").withValue("field_name", "email").withValue("created_at", NOW.minusSeconds(3600)));
@@ -171,13 +284,27 @@ class SecuredDataAnomaliesTest
       alertCount(1);
    }
 
-   @Test void configurableMedianMultiplierUsesHistoricalCounts() throws Exception
+
+
+   /***************************************************************************
+    ** Apply the configured multiplier to historical activity.
+    **************************************************************************/
+   @Test
+   void configurableMedianMultiplierUsesHistoricalCounts() throws Exception
    {
       init(c -> c.withAnomalyDailyMedianMultiplier(2).withAnomalyMinimumDailyReveals(3));
       for(int day = 1; day <= 30; day++)
-         for(int i = 0; i < 2; i++) seed(ActivityLog.row("REVEAL", "person", "ALLOWED").withValue("record_id", "1")
-            .withValue("created_at", NOW.minus(day, ChronoUnit.DAYS)));
-      for(int i = 0; i < 4; i++) assertThat(reveal(1).getValueBoolean("anomaly_flag")).isFalse();
+      {
+         for(int i = 0; i < 2; i++)
+         {
+            seed(ActivityLog.row("REVEAL", "person", "ALLOWED").withValue("record_id", "1")
+               .withValue("created_at", NOW.minus(day, ChronoUnit.DAYS)));
+         }
+      }
+      for(int i = 0; i < 4; i++)
+      {
+         assertThat(reveal(1).getValueBoolean("anomaly_flag")).isFalse();
+      }
       alertCount(0);
       assertThat(reveal(1).getValueBoolean("anomaly_flag")).isTrue();
       alertCount(1);

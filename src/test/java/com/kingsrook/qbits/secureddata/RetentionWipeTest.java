@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -54,20 +59,43 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import static com.kingsrook.qbits.secureddata.RetentionTestSupport.*;
-import static org.assertj.core.api.Assertions.*;
+import static com.kingsrook.qbits.secureddata.RetentionTestSupport.KEY;
+import static com.kingsrook.qbits.secureddata.RetentionTestSupport.close;
+import static com.kingsrook.qbits.secureddata.RetentionTestSupport.reading;
+import static com.kingsrook.qbits.secureddata.RetentionTestSupport.rows;
+import static com.kingsrook.qbits.secureddata.RetentionTestSupport.rule;
+import static com.kingsrook.qbits.secureddata.RetentionTestSupport.setup;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+
+/***************************************************************************
+ ** Exercise retention actions against a transactional database.
+ **************************************************************************/
 class RetentionWipeTest
 {
-   @AfterEach void cleanup() { close(); }
+   /***************************************************************************
+    ** Release the database after each test.
+    **************************************************************************/
+   @AfterEach
+   void cleanup()
+   {
+      close();
+   }
 
+
+
+   /***************************************************************************
+    ** Verify the transaction and audit trail for each wipe action.
+    **************************************************************************/
    @ParameterizedTest
    @ValueSource(strings={"NULL_WITH_MARKER", "OVERWRITE_TEXT", "KEYED_HASH", "DELETE_RECORD", "ARCHIVE_THEN_WIPE"})
    void eachActionIsTransactionalAndValueFree(String action) throws Exception
    {
       var instance = setup();
       List<String> archiveJson = new ArrayList<>();
-      SecuredDataRuntime.current().config().withArchiveSink((store, key, bytes) -> {
+      SecuredDataRuntime.current().config().withArchiveSink((store, key, bytes) ->
+      {
          assertThat(store).isEqualTo("archive");
          assertThat(new String(bytes, StandardCharsets.UTF_8)).doesNotContain("test-secret");
          archiveJson.add(new String(SecuredDataKeySource.decrypt(bytes, key), StandardCharsets.UTF_8));
@@ -81,29 +109,57 @@ class RetentionWipeTest
       assertThat(run.getValueInteger("wiped_count")).isEqualTo(1);
       assertThat(rows(SecuredDataTables.AUDIT_KEY)).isEmpty();
       assertThat(keys.keyForRecordField("reading", "secret", record.getValue("id"), false)).isEmpty();
-      if(action.equals("DELETE_RECORD")) assertThat(rows("reading")).isEmpty();
-      else {
+      if(action.equals("DELETE_RECORD"))
+      {
+         assertThat(rows("reading")).isEmpty();
+      }
+      else
+      {
          QRecord remaining = rows("reading").getFirst();
-         if(action.equals("OVERWRITE_TEXT")) assertThat(remaining.getValue("secret")).isEqualTo("[wiped per policy]");
-         else if(action.equals("KEYED_HASH")) {
+         if(action.equals("OVERWRITE_TEXT"))
+         {
+            assertThat(remaining.getValue("secret")).isEqualTo("[wiped per policy]");
+         }
+         else if(action.equals("KEYED_HASH"))
+         {
             assertThat(remaining.getValueString("secret")).startsWith("hmac:v1:");
             assertThat(ClassifiedValueTokens.verifyRecordField(instance.getTable("reading"), instance.getTable("reading").getField("secret"), record.getValue("id"), "test-secret", remaining.getValueString("secret"))).isTrue();
          }
-         else assertThat(remaining.getValue("secret")).isNull();
+         else
+         {
+            assertThat(remaining.getValue("secret")).isNull();
+         }
       }
-      if(action.equals("ARCHIVE_THEN_WIPE")) assertThat(archiveJson).containsExactly("{\"secret\":\"test-secret\"}");
-      else assertThat(archiveJson).isEmpty();
+      if(action.equals("ARCHIVE_THEN_WIPE"))
+      {
+         assertThat(archiveJson).containsExactly("{\"secret\":\"test-secret\"}");
+      }
+      else
+      {
+         assertThat(archiveJson).isEmpty();
+      }
       assertThat(rows(SecuredDataTables.WIPE_MARKER)).isNotEmpty();
       assertThat(rows(SecuredDataTables.ACCESS_LOG).stream().filter(r -> "WIPE".equals(r.getValueString("event_type"))).toList()).isNotEmpty()
-         .allSatisfy(r -> { assertThat(r.getValueString("record_id")).isEqualTo(record.getValueString("id")); assertThat(r.getValueInteger("record_count")).isEqualTo(1); });
+         .allSatisfy(r ->
+         {
+            assertThat(r.getValueString("record_id")).isEqualTo(record.getValueString("id"));
+            assertThat(r.getValueInteger("record_count")).isEqualTo(1);
+         });
       assertThat(rows("auditDetail")).anySatisfy(r -> assertThat(r.getValueString("newValue")).isEqualTo("shredded:v1:" + rule.getValueString("id")));
    }
 
-   @Test void recordAndTableLegalHoldsAndAgeAreRechecked() throws Exception
+
+
+   /***************************************************************************
+    ** Recheck both legal holds and record age before wiping.
+    **************************************************************************/
+   @Test
+   void recordAndTableLegalHoldsAndAgeAreRechecked() throws Exception
    {
       setup();
       QRecord rule = rule("NULL_WITH_MARKER", "systolic");
-      QRecord one = reading(120), two = reading(130);
+      QRecord one = reading(120);
+      QRecord two = reading(130);
       QRecord hold = SystemWrites.insertOne(SecuredDataTables.LEGAL_HOLD, new QRecord().withValue("table_name", "reading").withValue("record_id", one.getValueString("id")).withValue("reason", "Preservation"));
       QRecord run = new WipeService().batch(rule.getValue("id"), List.of(one.getValue("id"), two.getValue("id")));
       assertThat(run.getValueInteger("held_count")).isEqualTo(1);
@@ -117,12 +173,22 @@ class RetentionWipeTest
       assertThat(new WipeService().batch(rule.getValue("id"), List.of(young.getValue("id"))).getValueInteger("eligible_count")).isZero();
    }
 
-   @Test void failureAfterFirstRecordRollsBackUpdatesKeysMarkersAuditsAndRun() throws Exception
+
+
+   /***************************************************************************
+    ** Roll back all writes when the second record fails.
+    **************************************************************************/
+   @Test
+   void failureAfterFirstRecordRollsBackUpdatesKeysMarkersAuditsAndRun() throws Exception
    {
       var instance = setup();
       QRecord rule = rule("NULL_WITH_MARKER", "secret");
-      QRecord first = reading(120), second = reading(130);
-      for(QRecord row : List.of(first, second)) SecuredDataRuntime.current().keys().keyForRecordField("reading", "secret", row.getValue("id"), true);
+      QRecord first = reading(120);
+      QRecord second = reading(130);
+      for(QRecord row : List.of(first, second))
+      {
+         SecuredDataRuntime.current().keys().keyForRecordField("reading", "secret", row.getValue("id"), true);
+      }
       int audits = rows("auditDetail").size();
       FailSecond.id = second.getValue("id");
       instance.getTable("reading").withCustomizer(TableCustomizers.PRE_UPDATE_RECORD, new QCodeReference(FailSecond.class));
@@ -134,17 +200,33 @@ class RetentionWipeTest
       assertThat(rows("auditDetail")).hasSize(audits);
    }
 
+
+
+   /***************************************************************************
+    ** Inject a failure on the second record.
+    **************************************************************************/
    public static class FailSecond implements TableCustomizerInterface
    {
       static java.io.Serializable id;
-      @Override public List<QRecord> preInsertOrUpdate(AbstractActionInput input, List<QRecord> records, boolean preview, Optional<List<QRecord>> old) throws QException
+
+      @Override
+      public List<QRecord> preInsertOrUpdate(AbstractActionInput input, List<QRecord> records, boolean preview, Optional<List<QRecord>> old) throws QException
       {
-         if(records.stream().anyMatch(r -> id.equals(r.getValue("id")))) throw new QException("Injected failure");
+         if(records.stream().anyMatch(r -> id.equals(r.getValue("id"))))
+         {
+            throw new QException("Injected failure");
+         }
          return records;
       }
    }
 
-   @Test void reviewResultAndDailySchedule() throws Exception
+
+
+   /***************************************************************************
+    ** Check the review result and daily schedule.
+    **************************************************************************/
+   @Test
+   void reviewResultAndDailySchedule() throws Exception
    {
       setup();
       QRecord rule = rule("NULL_WITH_MARKER", "systolic");
@@ -164,10 +246,17 @@ class RetentionWipeTest
       assertThat(scheduled.getSchedule().getRepeatSeconds()).isEqualTo(86400);
    }
 
-   @Test void permissionsKeyLockAndBackupsPanels() throws Exception
+
+
+   /***************************************************************************
+    ** Exercise the key lock, backup and permissions panels.
+    **************************************************************************/
+   @Test
+   void permissionsKeyLockAndBackupsPanels() throws Exception
    {
       var instance = setup();
-      QRecord rule = rule("NULL_WITH_MARKER", "secret"), record = reading(120);
+      QRecord rule = rule("NULL_WITH_MARKER", "secret");
+      QRecord record = reading(120);
       SecuredDataRuntime.current().keys().keyForRecordField("reading", "secret", record.getValue("id"), true);
       var keyTable = instance.getTable(SecuredDataTables.AUDIT_KEY);
       assertThat(keyTable.getField("wrapped_key").getFieldSecurityLock().getOverrideValues()).containsExactly(com.kingsrook.qbits.secureddata.metadata.RetentionTables.KEY_LOCK_NEVER_GRANTED);
@@ -181,20 +270,28 @@ class RetentionWipeTest
       assertThat(new RetentionWidgets.Backups().render(input)).isNotNull();
       new WipeService().batch(rule.getValue("id"), List.of(record.getValue("id")));
       var widget = RetentionWidgets.wipedFields(instance.getTable("reading"));
-      input = new RenderWidgetInput().withWidgetMetaData(widget); input.getQueryParams().put("id", record.getValueString("id"));
+      input = new RenderWidgetInput().withWidgetMetaData(widget);
+      input.getQueryParams().put("id", record.getValueString("id"));
       assertThat(new RetentionWidgets.WipedFields().render(input)).isNotNull();
       QContext.setQSession(SecuredDataTestSupport.user("ordinary"));
       assertThatThrownBy(() -> new WipeService().batch(rule.getValue("id"), List.of(record.getValue("id")))).hasMessageContaining("secured_data.retention");
    }
 
-   @Test void changedOnlyAndWrapUnwrap() throws Exception
+
+
+   /***************************************************************************
+    ** Verify token changes and the key wrapping round trip.
+    **************************************************************************/
+   @Test
+   void changedOnlyAndWrapUnwrap() throws Exception
    {
       var instance = setup();
       QRecord rule = rule("NULL_WITH_MARKER", "secret");
       SecuredDataTestSupport.update(SecuredDataTables.RETENTION_RULE, new QRecord().withValue("id", rule.getValue("id")).withValue("audit_treatment", "CHANGED_ONLY"));
       var table = instance.getTable("reading");
       var protectedValues = new SecuredDataAuditProtector().protect(table, table.getField("secret"), 1, "old", "new", DMLType.UPDATE);
-      assertThat(protectedValues.oldToken()).isEqualTo("changed:v1"); assertThat(protectedValues.newToken()).isEqualTo("changed:v1");
+      assertThat(protectedValues.oldToken()).isEqualTo("changed:v1");
+      assertThat(protectedValues.newToken()).isEqualTo("changed:v1");
       assertThat(rows(SecuredDataTables.AUDIT_KEY)).isEmpty();
       byte[] plain = Base64.getDecoder().decode(KEY);
       byte[] encrypted = SecuredDataKeySource.encrypt(plain, "binding");
@@ -206,19 +303,32 @@ class RetentionWipeTest
       assertThatThrownBy(() -> SecuredDataKeySource.encrypt(plain, "binding")).hasMessageContaining("QQQ_SECURED_DATA_KEK");
    }
 
-   @Test void validatesPolicyAndRefusesMissingArchive() throws Exception
+
+
+   /***************************************************************************
+    ** Reject invalid policies and missing archive destinations.
+    **************************************************************************/
+   @Test
+   void validatesPolicyAndRefusesMissingArchive() throws Exception
    {
       setup();
       assertThatThrownBy(() -> rule("KEYED_HASH", "systolic")).hasMessageContaining("insert failed");
       assertThatThrownBy(() -> rule("NULL_WITH_MARKER", "missing")).hasMessageContaining("insert failed");
       assertThatThrownBy(() -> rule("NULL_WITH_MARKER", "secret,secret")).hasMessageContaining("insert failed");
-      var rule = rule("ARCHIVE_THEN_WIPE", "secret"); var record = reading(120);
+      var rule = rule("ARCHIVE_THEN_WIPE", "secret");
+      var record = reading(120);
       assertThatThrownBy(() -> new WipeService().batch(rule.getValue("id"), List.of(record.getValue("id")))).hasMessageContaining("ArchiveSinkInterface");
       assertThat(rows("reading").getFirst().getValue("secret")).isEqualTo("test-secret");
       assertThatThrownBy(() -> new SecuredDataQBitConfig().withBackupRetentionDays(-1)).isInstanceOf(IllegalArgumentException.class);
    }
 
-   @Test void wrongKekCannotUnwrapAndKeyReturnedIsNeverZeroed() throws Exception
+
+
+   /***************************************************************************
+    ** Reject the wrong wrapping key and preserve returned key material.
+    **************************************************************************/
+   @Test
+   void wrongKekCannotUnwrapAndKeyReturnedIsNeverZeroed() throws Exception
    {
       setup();
       rule("NULL_WITH_MARKER", "secret");
@@ -243,14 +353,20 @@ class RetentionWipeTest
       assertThat(cached).isEqualTo(created).isNotEqualTo(new byte[32]);
 
       // A different KEK, or a different binding, cannot unwrap.
-      System.setProperty("QQQ_SECURED_DATA_KEK", "/v79vLu6ubi3trW0s7KxsK+uraypqKempaSjoqGgn56dnJuamZiXlpU=");
+      System.setProperty("QQQ_SECURED_DATA_KEK", RetentionTestSupport.newKey());
       assertThatThrownBy(() -> SecuredDataKeySource.decrypt(wrapped, binding)).isInstanceOf(IllegalStateException.class);
       System.setProperty("QQQ_SECURED_DATA_KEK", KEY);
       assertThatThrownBy(() -> SecuredDataKeySource.decrypt(wrapped, binding + "x")).isInstanceOf(IllegalStateException.class);
       assertThat(SecuredDataKeySource.decrypt(wrapped, binding)).isEqualTo(created);
    }
 
-   @Test void keyedHashIsRefusedOnLowEntropyFields() throws Exception
+
+
+   /***************************************************************************
+    ** Refuse keyed hashes for fields with few possible values.
+    **************************************************************************/
+   @Test
+   void keyedHashIsRefusedOnLowEntropyFields() throws Exception
    {
       setup();
       assertThat(rule("KEYED_HASH", "secret").getValue("id")).isNotNull();

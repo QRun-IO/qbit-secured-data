@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -55,9 +60,25 @@ import com.kingsrook.qqq.backend.core.model.session.QSession;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.*;
-import static org.assertj.core.api.Assertions.*;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.CLOCK;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.NOW;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.channelUser;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.close;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.insert;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.logs;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.person;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.policy;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.policyRow;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.setup;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.update;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.user;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+
+/***************************************************************************
+ ** Exercise temporary access grants and emergency overrides.
+ **************************************************************************/
 class RevealAndBreakGlassTest
 {
    RevealService reveals = new RevealService();
@@ -65,6 +86,11 @@ class RevealAndBreakGlassTest
    Serializable pk;
    QRecord policy;
 
+
+
+   /***************************************************************************
+    ** Prepare the session and reset recorded alerts.
+    **************************************************************************/
    @BeforeEach
    void init() throws Exception
    {
@@ -72,13 +98,27 @@ class RevealAndBreakGlassTest
       policy = insert(SecuredDataTables.POLICY, policyRow("cs_admin", "PII", "REVEALABLE")
          .withValue("reason_options", "Support\nInvestigation").withValue("daily_reveal_cap", 2).withValue("allow_free_text_reason", false));
       pk = insert("person", new QRecord().withValue("email", "secret@example.invalid").withValue("ssn", "123456789")).getValue("id");
-      Sink.signals.clear(); Sink.resolutions.clear();
+      Sink.signals.clear();
+      Sink.resolutions.clear();
       AlertsInstanceMetaData.ofOrWithNew(instance).withSink(new QCodeReference(Sink.class));
    }
 
-   @AfterEach
-   void cleanup() { close(); }
 
+
+   /***************************************************************************
+    ** Release the test runtime.
+    **************************************************************************/
+   @AfterEach
+   void cleanup()
+   {
+      close();
+   }
+
+
+
+   /***************************************************************************
+    ** Check the value, audit reference and exact expiry of a reveal.
+    **************************************************************************/
    @Test
    void revealValueAuditLinkCacheAndExactExpiry() throws Exception
    {
@@ -103,6 +143,11 @@ class RevealAndBreakGlassTest
       assertThat(resolver.isRevealActive("person", "email", pk)).isFalse();
    }
 
+
+
+   /***************************************************************************
+    ** Select the most permissive applicable policy.
+    **************************************************************************/
    @Test
    void optionsSelectOneMostPermissiveGrantingPolicy() throws Exception
    {
@@ -118,6 +163,11 @@ class RevealAndBreakGlassTest
       assertThat(reveals.options("person", "email").revealMinutes()).isEqualTo(15);
    }
 
+
+
+   /***************************************************************************
+    ** Reject an ineligible tier or a missing read permission.
+    **************************************************************************/
    @Test
    void wrongTierAndReadPermissionAreRefused() throws Exception
    {
@@ -127,6 +177,11 @@ class RevealAndBreakGlassTest
       assertThat(SystemWrites.query(SecuredDataTables.REVEAL_GRANT, new QQueryFilter())).isEmpty();
    }
 
+
+
+   /***************************************************************************
+    ** Handle a missing record or field.
+    **************************************************************************/
    @Test
    void missingRecordAndFieldAreNotFound() throws Exception
    {
@@ -135,6 +190,11 @@ class RevealAndBreakGlassTest
       assertThatThrownBy(() -> reveals.reveal("person", null, "email", "Support", null)).isInstanceOf(QBadRequestException.class);
    }
 
+
+
+   /***************************************************************************
+    ** Reject invalid or oversized reasons.
+    **************************************************************************/
    @Test
    void invalidReasonsAndLengthAreRejected() throws Exception
    {
@@ -144,6 +204,11 @@ class RevealAndBreakGlassTest
       assertThatThrownBy(() -> reveals.reveal("person", pk, "email", null, null)).isInstanceOf(QBadRequestException.class);
    }
 
+
+
+   /***************************************************************************
+    ** Require a reason and accept the maximum length.
+    **************************************************************************/
    @Test
    void freeTextRequiredAndFiveHundredCharactersAccepted() throws Exception
    {
@@ -152,6 +217,11 @@ class RevealAndBreakGlassTest
       assertThat(reveals.reveal("person", pk, "email", null, "x".repeat(500)).value()).isEqualTo("secret@example.invalid");
    }
 
+
+
+   /***************************************************************************
+    ** Share the daily limit across tables and reset it at UTC midnight.
+    **************************************************************************/
    @Test
    void dailyCapAcrossTablesAlertsAndResetsAtUtcMidnight() throws Exception
    {
@@ -168,6 +238,11 @@ class RevealAndBreakGlassTest
       assertThat(reveals.options("person", "email").remainingDailyAllowance()).isEqualTo(2);
    }
 
+
+
+   /***************************************************************************
+    ** Record denied assistant access.
+    **************************************************************************/
    @Test
    void assistantRefusedAndLogged() throws Exception
    {
@@ -176,8 +251,21 @@ class RevealAndBreakGlassTest
       assertThat(logs()).anyMatch(r -> "REVEAL_DENIED".equals(r.getValueString("event_type")) && "assistant".equals(r.getValueString("client_channel")));
    }
 
-   void enableStart() { QContext.setQSession(user("u1", "cs_admin", BreakGlassService.START + ".hasAccess")); }
 
+
+   /***************************************************************************
+    ** Grant the test user permission to start emergency access.
+    **************************************************************************/
+   void enableStart()
+   {
+      QContext.setQSession(user("u1", "cs_admin", BreakGlassService.START + ".hasAccess"));
+   }
+
+
+
+   /***************************************************************************
+    ** Verify immediate access, alert delivery and status.
+    **************************************************************************/
    @Test
    void breakGlassStartsImmediatelyAlertsAndReportsStatus() throws Exception
    {
@@ -187,7 +275,11 @@ class RevealAndBreakGlassTest
       assertThat(tier("email")).isEqualTo(FieldAccessTier.FULL);
       assertThat(tier("ssn")).isEqualTo(FieldAccessTier.FULL);
       assertThat(SecuredDataRuntime.current().resolver().getAccessFingerprint()).isNotEqualTo(fingerprint);
-      assertThat(Sink.signals).filteredOn(s -> "secured_data.break_glass".equals(s.getAlertTypeName())).singleElement().satisfies(s -> { assertThat(s.getSeverity()).isEqualTo(AlertSeverity.ERROR); assertThat(s.getAlertTypeName()).isEqualTo("secured_data.break_glass"); });
+      assertThat(Sink.signals).filteredOn(s -> "secured_data.break_glass".equals(s.getAlertTypeName())).singleElement().satisfies(s ->
+      {
+         assertThat(s.getSeverity()).isEqualTo(AlertSeverity.ERROR);
+         assertThat(s.getAlertTypeName()).isEqualTo("secured_data.break_glass");
+      });
       var status = new StatusService().status();
       assertThat(status.breakGlass().id()).isEqualTo(row.getValue("id"));
       assertThat(status.breakGlass().expiresAt()).isEqualTo(NOW.plusSeconds(3600));
@@ -195,8 +287,22 @@ class RevealAndBreakGlassTest
       assertThatThrownBy(() -> breaks.start("Another urgent investigation", 60, null, null)).isInstanceOf(QBadRequestException.class);
    }
 
-   FieldAccessTier tier(String field) { var table = QContext.getQInstance().getTable("person"); return SecuredDataRuntime.current().resolver().resolve(table, table.getField(field)).tier(); }
 
+
+   /***************************************************************************
+    ** Resolve the current access tier for a person field.
+    **************************************************************************/
+   FieldAccessTier tier(String field)
+   {
+      var table = QContext.getQInstance().getTable("person");
+      return SecuredDataRuntime.current().resolver().resolve(table, table.getField(field)).tier();
+   }
+
+
+
+   /***************************************************************************
+    ** Enforce the tier ceiling, scope and expiry on read.
+    **************************************************************************/
    @Test
    void ceilingScopeAndReadTimeExpiry() throws Exception
    {
@@ -211,10 +317,16 @@ class RevealAndBreakGlassTest
       assertThat(tier("email")).isEqualTo(FieldAccessTier.REVEALABLE);
    }
 
+
+
+   /***************************************************************************
+    ** Allow only the owner or an administrator to end access.
+    **************************************************************************/
    @Test
    void ownerAndAdminEndButOthersCannot() throws Exception
    {
-      enableStart(); QRecord row = breaks.start("Investigating urgent incident", 60, null, null);
+      enableStart();
+      QRecord row = breaks.start("Investigating urgent incident", 60, null, null);
       Serializable firstId = row.getValue("id");
       QContext.setQSession(user("u2"));
       assertThatThrownBy(() -> breaks.end(firstId)).isInstanceOf(QPermissionDeniedException.class);
@@ -222,16 +334,23 @@ class RevealAndBreakGlassTest
       breaks.end(row.getValue("id"));
       assertThat(breaks.find(row.getValue("id")).getValueString("ended_by")).isEqualTo("u2");
       assertThat(Sink.resolutions).hasSize(1);
-      enableStart(); row = breaks.start("Investigating urgent incident", 60, null, null);
+      enableStart();
+      row = breaks.start("Investigating urgent incident", 60, null, null);
       breaks.end(row.getValue("id"));
       assertThat(tier("email")).isEqualTo(FieldAccessTier.REVEALABLE);
       assertThat(logs()).anyMatch(r -> "BREAK_GLASS_END".equals(r.getValueString("event_type")));
    }
 
+
+
+   /***************************************************************************
+    ** Resolve the alert once across repeated expiry runs.
+    **************************************************************************/
    @Test
    void expiryJobIsIdempotentAndResolvesAlert() throws Exception
    {
-      enableStart(); QRecord row = breaks.start("Investigating urgent incident", 1, null, null);
+      enableStart();
+      QRecord row = breaks.start("Investigating urgent incident", 1, null, null);
       CLOCK.now = NOW.plusSeconds(60);
       var output = new RunBackendStepOutput();
       new BreakGlassProcesses.Expire().run(new RunBackendStepInput(), output);
@@ -241,6 +360,11 @@ class RevealAndBreakGlassTest
       assertThat(logs()).anyMatch(r -> "BREAK_GLASS_EXPIRED".equals(r.getValueString("event_type")));
    }
 
+
+
+   /***************************************************************************
+    ** Check emergency access inputs and permission requirements.
+    **************************************************************************/
    @Test
    void breakGlassValidationAndPermission() throws Exception
    {
@@ -254,12 +378,22 @@ class RevealAndBreakGlassTest
       assertThatThrownBy(() -> breaks.start("Investigating urgent incident", 60, null, null)).isInstanceOf(QPermissionDeniedException.class);
    }
 
+
+
+   /***************************************************************************
+    ** Verify remaining allowances and picker entries.
+    **************************************************************************/
    @Test
    void statusAllowanceAndPicker() throws Exception
    {
       var status = new StatusService().status();
       assertThat(status.breakGlass()).isNull();
-      assertThat(status.revealAllowances()).singleElement().satisfies(a -> { assertThat(a.tableName()).isEqualTo("person"); assertThat(a.fieldName()).isEqualTo("email"); assertThat(a.remainingDailyAllowance()).isEqualTo(2); });
+      assertThat(status.revealAllowances()).singleElement().satisfies(a ->
+      {
+         assertThat(a.tableName()).isEqualTo("person");
+         assertThat(a.fieldName()).isEqualTo("email");
+         assertThat(a.remainingDailyAllowance()).isEqualTo(2);
+      });
       var provider = new FieldsOfTablePossibleValueSource();
       assertThat(provider.search(new SearchPossibleValueSourceInput())).isEmpty();
       assertThat(provider.search(new SearchPossibleValueSourceInput().withOtherValues(Map.of("table_name", "")))).isEmpty();
@@ -270,19 +404,33 @@ class RevealAndBreakGlassTest
       assertThatThrownBy(() -> provider.search(new SearchPossibleValueSourceInput().withOtherValues(Map.of("tableName", "unknown")))).hasMessageContaining("Unknown table");
    }
 
+
+
+   /***************************************************************************
+    ** Recheck ownership at both review and execution.
+    **************************************************************************/
    @Test
    void endReviewAndResultRecheckOwnership() throws Exception
    {
-      enableStart(); QRecord row = breaks.start("Investigating urgent incident", 60, null, null);
-      var input = new RunBackendStepInput(); input.setRecords(List.of(row));
+      enableStart();
+      QRecord row = breaks.start("Investigating urgent incident", 60, null, null);
+      var input = new RunBackendStepInput();
+      input.setRecords(List.of(row));
       var output = new RunBackendStepOutput();
-      var review = new BreakGlassProcesses.EndReview(); review.runOnePage(input, output);
+      var review = new BreakGlassProcesses.EndReview();
+      review.runOnePage(input, output);
       assertThat(review.getProcessSummary(output, false)).hasSize(1);
-      var load = new BreakGlassProcesses.EndLoad(); load.runOnePage(input, new RunBackendStepOutput());
+      var load = new BreakGlassProcesses.EndLoad();
+      load.runOnePage(input, new RunBackendStepOutput());
       assertThat(load.getProcessSummary(output, true)).hasSize(1);
       assertThat(breaks.find(row.getValue("id")).getValueString("status")).isEqualTo("ENDED");
    }
 
+
+
+   /***************************************************************************
+    ** Start and end emergency access through the process engine.
+    **************************************************************************/
    @Test
    void startAndEndThroughProcessEngine() throws Exception
    {
@@ -298,6 +446,11 @@ class RevealAndBreakGlassTest
       assertThat(breaks.find(row.getValue("id")).getValueString("status")).isEqualTo("ENDED");
    }
 
+
+
+   /***************************************************************************
+    ** Schedule expiry checks every minute on the host scheduler.
+    **************************************************************************/
    @Test
    void expiryScheduleUsesHostSchedulerAndSixtySeconds()
    {
@@ -308,12 +461,43 @@ class RevealAndBreakGlassTest
       assertThat(process.getIsHidden()).isTrue();
    }
 
+
+
+   /***************************************************************************
+    ** Collect raised and resolved alerts.
+    **************************************************************************/
    public static class Sink implements AlertSinkInterface
    {
       static final List<AlertSignal> signals = new ArrayList<>();
       static final List<AlertResolution> resolutions = new ArrayList<>();
-      public void raise(AlertSignal signal) { signals.add(signal); }
-      public void resolve(AlertResolution resolution) { resolutions.add(resolution); }
-      public void heartbeat(String key, Instant at) { }
+
+
+
+      /***************************************************************************
+       ** Record an alert.
+       **************************************************************************/
+      public void raise(AlertSignal signal)
+      {
+         signals.add(signal);
+      }
+
+
+
+      /***************************************************************************
+       ** Record a resolution.
+       **************************************************************************/
+      public void resolve(AlertResolution resolution)
+      {
+         resolutions.add(resolution);
+      }
+
+
+
+      /***************************************************************************
+       ** Ignore heartbeats in this fixture.
+       **************************************************************************/
+      public void heartbeat(String key, Instant at)
+      {
+      }
    }
 }

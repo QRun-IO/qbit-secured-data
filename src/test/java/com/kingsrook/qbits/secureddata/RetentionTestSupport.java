@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -22,9 +27,11 @@ package com.kingsrook.qbits.secureddata;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import com.kingsrook.qbits.secureddata.metadata.SecuredDataTables;
@@ -32,26 +39,48 @@ import com.kingsrook.qbits.secureddata.support.SystemWrites;
 import com.kingsrook.qqq.backend.core.actions.ai.AiFieldMetaData;
 import com.kingsrook.qqq.backend.core.context.QContext;
 import com.kingsrook.qqq.backend.core.instances.QInstanceValidator;
-import com.kingsrook.qqq.backend.core.model.audits.AuditsMetaDataProvider;
 import com.kingsrook.qqq.backend.core.model.actions.tables.query.QQueryFilter;
+import com.kingsrook.qqq.backend.core.model.audits.AuditsMetaDataProvider;
 import com.kingsrook.qqq.backend.core.model.data.QRecord;
 import com.kingsrook.qqq.backend.core.model.metadata.QInstance;
 import com.kingsrook.qqq.backend.core.model.metadata.audits.AuditLevel;
 import com.kingsrook.qqq.backend.core.model.metadata.audits.QAuditRules;
 import com.kingsrook.qqq.backend.core.model.metadata.fields.QFieldMetaData;
 import com.kingsrook.qqq.backend.core.model.metadata.fields.QFieldType;
+import com.kingsrook.qqq.backend.core.model.metadata.permissions.PermissionLevel;
+import com.kingsrook.qqq.backend.core.model.metadata.permissions.QPermissionRules;
 import com.kingsrook.qqq.backend.core.model.metadata.security.DataClassification;
 import com.kingsrook.qqq.backend.core.model.metadata.tables.QTableMetaData;
-import com.kingsrook.qqq.backend.core.model.metadata.permissions.QPermissionRules;
-import com.kingsrook.qqq.backend.core.model.metadata.permissions.PermissionLevel;
 import com.kingsrook.qqq.backend.module.rdbms.model.metadata.RDBMSBackendMetaData;
 import com.kingsrook.qqq.backend.module.rdbms.model.metadata.RDBMSTableBackendDetails;
 
+
+/***************************************************************************
+ ** Shared database fixtures for retention tests.
+ **************************************************************************/
 final class RetentionTestSupport
 {
    static String BACKEND = "retention_rdbms";
-   static final String KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+   static final String KEY = newKey();
    static final Instant OLD = SecuredDataTestSupport.NOW.minusSeconds(60L * 86400);
+
+
+
+   /***************************************************************************
+    ** Generate a fresh 256-bit key for each independent test fixture.
+    ***************************************************************************/
+   static String newKey()
+   {
+      byte[] key = new byte[32];
+      new SecureRandom().nextBytes(key);
+      return (Base64.getEncoder().encodeToString(key));
+   }
+
+
+
+   /***************************************************************************
+    ** Initialize a database and register the retention tables.
+    **************************************************************************/
    static QInstance setup() throws Exception
    {
       SecuredDataTestSupport.close();
@@ -111,7 +140,10 @@ final class RetentionTestSupport
          }
          for(String sql : Files.readString(Path.of("docs/ddl/secured-data-postgres.sql")).split(";"))
          {
-            if(!sql.isBlank()) connection.createStatement().execute(sql);
+            if(!sql.isBlank())
+            {
+               connection.createStatement().execute(sql);
+            }
          }
       }
       new SecuredDataQBitProducer().withQBitConfig(new SecuredDataQBitConfig().withBackendName(BACKEND).withClock(SecuredDataTestSupport.CLOCK)
@@ -122,21 +154,45 @@ final class RetentionTestSupport
       new QInstanceValidator().validate(instance);
       return instance;
    }
+
+
+
+   /***************************************************************************
+    ** Create a retention rule for the selected fields.
+    **************************************************************************/
    static QRecord rule(String action, String fields) throws Exception
    {
       return SystemWrites.insertOne(SecuredDataTables.RETENTION_RULE, new QRecord().withValue("name", "30-day policy").withValue("table_name", "reading")
          .withValue("field_names", fields).withValue("age_field_name", "reading_time").withValue("age_days", 30).withValue("action", action)
          .withValue("archive_storage_name", "archive"));
    }
+
+
+
+   /***************************************************************************
+    ** Insert a reading eligible for retention.
+    **************************************************************************/
    static QRecord reading(Object value) throws Exception
    {
       return SystemWrites.insertOne("reading", new QRecord().withValue("systolic", (java.io.Serializable)value).withValue("secret", "test-secret")
          .withValue("notes", "test-notes").withValue("reading_time", OLD).withValue("reading_date", OLD.atZone(java.time.ZoneOffset.UTC).toLocalDate()));
    }
+
+
+
+   /***************************************************************************
+    ** Read the current contents of a test table.
+    **************************************************************************/
    static List<QRecord> rows(String table)
    {
       return SystemWrites.query(table, new QQueryFilter());
    }
+
+
+
+   /***************************************************************************
+    ** Release the retention fixture.
+    **************************************************************************/
    static void close()
    {
       SecuredDataTestSupport.close();

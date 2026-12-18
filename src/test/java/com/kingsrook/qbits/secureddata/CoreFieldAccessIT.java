@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -36,7 +41,6 @@ import com.kingsrook.qqq.backend.core.model.data.QRecord;
 import com.kingsrook.qqq.backend.core.model.metadata.QInstance;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-
 import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.channelUser;
 import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.classification;
 import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.close;
@@ -133,8 +137,8 @@ class CoreFieldAccessIT
       }
       assertThatThrownBy(() -> search("known21")).hasMessageContaining("Exact-match search limit reached for [email]");
       SecuredDataRuntime.current().logger().flush();
-      assertThat(logs().stream().filter(row -> "EXACT_MATCH_FILTER".equals(row.getValueString("event_type")))) .hasSize(21);
-      assertThat(logs().stream().filter(row -> "REFUSED".equals(row.getValueString("outcome")))) .hasSize(1);
+      assertThat(logs().stream().filter(row -> "EXACT_MATCH_FILTER".equals(row.getValueString("event_type")))).hasSize(21);
+      assertThat(logs().stream().filter(row -> "REFUSED".equals(row.getValueString("outcome")))).hasSize(1);
       classification("email", "PII");
       QRecord row = com.kingsrook.qbits.secureddata.support.SystemWrites.query(SecuredDataTables.CLASSIFICATION, new QQueryFilter()).getFirst();
       update(SecuredDataTables.CLASSIFICATION, new QRecord().withValue("id", row.getValue("id")).withValue("low_cardinality", true));
@@ -143,6 +147,9 @@ class CoreFieldAccessIT
 
 
 
+   /***************************************************************************
+    ** Verify that Core unmasks only the granted record until the reveal expires.
+    **************************************************************************/
    @Test
    void revealUnmasksOnlyGrantedRecordAndExpiresInCoreGet() throws Exception
    {
@@ -160,6 +167,11 @@ class CoreFieldAccessIT
       assertThat(new GetAction().execute(get).getRecord().getValueString("email")).isNotEqualTo(EMAIL);
    }
 
+
+
+   /***************************************************************************
+    ** Keep the Core record lock in force during a reveal.
+    **************************************************************************/
    @Test
    void revealPreservesCoreRecordLockDenial() throws Exception
    {

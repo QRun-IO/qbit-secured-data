@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -35,7 +40,13 @@ import com.kingsrook.qqq.backend.core.model.session.QSession;
 import com.kingsrook.qqq.backend.core.model.session.QUser;
 import com.kingsrook.qqq.backend.core.modules.authentication.QAuthenticationModuleCustomizerInterface;
 import com.kingsrook.qqq.middleware.javalin.QApplicationJavalinServer;
-import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.*;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.NOW;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.classification;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.insert;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.person;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.policy;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.setup;
+import static com.kingsrook.qbits.secureddata.SecuredDataTestSupport.user;
 
 /*******************************************************************************
  ** Test-only local Next demo, following WebhooksDemoServer. Synthetic identifiers
@@ -89,7 +100,9 @@ public class SecuredDataDemoServer
       insert(SecuredDataTables.BREAK_GLASS, new QRecord().withValue("user_id", "operator-0").withValue("user_name", names[0])
          .withValue("started_at", NOW.minusSeconds(300)).withValue("expires_at", NOW.plusSeconds(3300)).withValue("status", "ACTIVE"));
       for(int i = 0; i < 6; i++)
+      {
          SecuredDataAnomaliesTest.seed(ActivityLog.row("FILTER_DENIED", "person", "DENIED").withValue("user_name", names[i % 4]));
+      }
       policy("support_specialist", "PII", "REVEALABLE");
       classification("email", "PII");
    }
@@ -112,6 +125,6 @@ public class SecuredDataDemoServer
             return (instance);
          }
       }).withPort(args.length == 0 ? 8098 : Integer.parseInt(args[0])).withServeFrontendNext(true).start();
-      System.out.println("Secured Data demo: http://localhost:8098/app/secured_data");
+      System.getLogger(SecuredDataDemoServer.class.getName()).log(System.Logger.Level.INFO, "Secured Data demo: http://localhost:8098/app/secured_data");
    }
 }

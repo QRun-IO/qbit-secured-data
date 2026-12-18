@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -20,16 +25,23 @@
 
 package com.kingsrook.qbits.secureddata;
 
-import java.nio.file.Path;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import com.kingsrook.qbits.secureddata.uiapi.SecuredDataExtension;
 import com.kingsrook.qqq.middleware.javalin.specs.v1.MiddlewareVersionV1;
 import com.kingsrook.qqq.middleware.javalin.tools.UiApiContract;
-import static org.assertj.core.api.Assertions.assertThat;
-import com.kingsrook.qbits.secureddata.uiapi.SecuredDataExtension;
 import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
 
+
+/***************************************************************************
+ ** Check compatibility with the published UI contract.
+ **************************************************************************/
 class SecuredDataUiApiContractTest
 {
+   /***************************************************************************
+    ** Compare the generated contract with the committed fixture.
+    **************************************************************************/
    @Test
    void committedContractMatches() throws Exception
    {
