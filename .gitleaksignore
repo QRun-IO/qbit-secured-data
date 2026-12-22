@@ -1,0 +1,5 @@
+# Reviewed historical Gitleaks matches. Each entry is limited to one commit, path, rule and line.
+# Recheck against source before changing an entry. Keep new occurrences visible.
+
+# The retention fixture encodes bytes 0 through 31 as deterministic test key material.
+470b0bd21412a6ccbdc524c7a1559d6ac508abc6:src/test/java/com/kingsrook/qbits/secureddata/RetentionTestSupport.java:generic-api-key:53
